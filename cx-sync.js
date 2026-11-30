@@ -2,7 +2,9 @@
 (function(){
 "use strict";
 var FB="https://www.gstatic.com/firebasejs/10.14.1/";
-var KEYS=["patients","cases","payments","expenses","appointments","plans","labJobs"];
+var KEYS=["patients","cases","payments","expenses","appointments","plans","labJobs","ortho","pfIncome","pfExpenses"];
+var DIRT_KEY="clinic:syncdirty",dirtyAt={};try{dirtyAt=JSON.parse(localStorage.getItem(DIRT_KEY)||"{}")}catch(e){}
+function saveDirty(){try{localStorage.setItem(DIRT_KEY,JSON.stringify(dirtyAt))}catch(e){}}
 var BK="clinic:syncbase",UK="clinic:syncuid";
 var st={s:"nocfg",msg:"",email:"",last:""},subs=[];
 function set(s,msg){st={s:s,msg:msg||"",email:st.email,last:st.last};subs.slice().forEach(function(f){try{f(st)}catch(e){}})}
@@ -20,8 +22,9 @@ function diff(data,base){
  var mj=metaOf(data),mh=hash(mj);nb.__meta=mh;if(base.__meta!==mh)sets.push({doc:"__meta",k:"__meta",id:"__meta",d:mj});
  return{sets:sets,dels:dels,nb:nb}}
 /* بيطبّق تغييرات جاية من موبايل تاني على البيانات المحلية (من غير ما يلمس تعديل محلي لسه ماترفعش) */
-function applyRemote(prev,ops,base){
- var next=Object.assign({},prev),nb=Object.assign({},base),chg={},changed=false;
+function applyRemote(prev,ops,base,dAt){
+ dAt=dAt||{};
+ var next=Object.assign({},prev),nb=Object.assign({},base),chg={},changed=false,conflicts=0;
  ops.forEach(function(op){
   if(op.doc==="__meta"){
    var cur0=hash(metaOf(next));if(base.__meta!==undefined&&cur0!==base.__meta)return;
@@ -32,7 +35,8 @@ function applyRemote(prev,ops,base){
   var idx=-1;for(var i=0;i<arr.length;i++){if(arr[i]&&String(arr[i].id)===op.id){idx=i;break}}
   var cur=idx>=0?hash(JSON.stringify(arr[idx])):null;
   var dirty=idx>=0&&base[op.doc]!==undefined&&base[op.doc]!=="x"&&cur!==base[op.doc];
-  if(dirty)return;
+  if(dirty&&!(op.ts&&dAt[op.doc]&&op.ts>dAt[op.doc]))return;
+  if(dirty)conflicts++;
   if(op.del){if(idx>=0){arr.splice(idx,1);changed=true}nb[op.doc]="x";return}
   var rec;try{rec=JSON.parse(op.d)}catch(e){return}
   var rh=hash(JSON.stringify(rec));
@@ -40,7 +44,7 @@ function applyRemote(prev,ops,base){
   else{if(k==="patients")arr.unshift(rec);else arr.push(rec);changed=true}
   nb[op.doc]=rh});
  Object.keys(chg).forEach(function(k){next[k]=chg[k]});
- return{next:changed?next:prev,nb:nb,changed:changed}}
+ return{next:changed?next:prev,nb:nb,changed:changed,conflicts:conflicts}}
 /* ====== الربط مع Firebase ====== */
 var api=null,user=null,db=null,auth=null,fs=null,AU=null,unsub=null,ready=false,timer=null,booted=false,booting=false,pend=null;
 var base={};try{base=JSON.parse(localStorage.getItem(BK)||"{}")}catch(e){}
@@ -160,25 +164,36 @@ function start(){
   var ops=[];
   snap.docChanges().forEach(function(c){
    if(c.type==="removed"||c.doc.metadata.hasPendingWrites)return;
-   var x=c.doc.data();ops.push({doc:c.doc.id,k:x.k,id:String(x.id),del:!!x.del,d:x.d})});
+   var x=c.doc.data();ops.push({doc:c.doc.id,k:x.k,id:String(x.id),del:!!x.del,d:x.d,ts:x.ts||0})});
   if(ops.length){
-   var b0=Object.assign({},base),r=applyRemote(api.get(),ops,base);
+   var b0=Object.assign({},base),dA0=Object.assign({},dirtyAt),r=applyRemote(api.get(),ops,base,dA0);
    base=r.nb;saveBase();
-   if(r.changed)api.set(function(prev){return applyRemote(prev,ops,b0).next})}
+   ops.forEach(function(o){if(r.nb[o.doc]!==b0[o.doc])delete dirtyAt[o.doc]});saveDirty();
+   if(r.conflicts)st.msg="تعارض: سجل اتعدّل على الموبايلين، اتاخد الأحدث.";
+   if(r.changed)api.set(function(prev){return applyRemote(prev,ops,b0,dA0).next})}
   if(!ready){ready=true;doPush(api.get())}
   else if(!snap.metadata.hasPendingWrites&&st.s!=="err")set("ok")
  },function(err){set("err",emsg(err))});
  startFiles()}
+var retryT=null;
 function doPush(data){
  if(!user||!db||!ready||!data)return;
  var d=diff(data,base);
  if(!d.sets.length&&!d.dels.length){st.last=new Date().toLocaleTimeString("ar-EG",{hour:"2-digit",minute:"2-digit"});set("ok");return}
  var ts=Date.now(),ops=d.sets.map(function(o){return{doc:o.doc,v:{k:o.k,id:o.id,d:o.d,del:false,ts:ts}}}).concat(d.dels.map(function(o){return{doc:o.doc,v:{k:o.k,id:o.id,d:"",del:true,ts:ts}}}));
- base=d.nb;saveBase();set("busy","بيرفع التعديلات...");
+ var old={};ops.forEach(function(o){old[o.doc]=base[o.doc]});
+ set("busy","بيرفع التعديلات...");
  var ps=[];
  for(var i=0;i<ops.length;i+=400){var b=fs.writeBatch(db);ops.slice(i,i+400).forEach(function(o){b.set(fs.doc(db,"records",o.doc),o.v)});ps.push(b.commit())}
- Promise.all(ps).then(function(){st.last=new Date().toLocaleTimeString("ar-EG",{hour:"2-digit",minute:"2-digit"});set("ok")}).catch(function(err){base={};saveBase();set("err",emsg(err))})}
-function push(data){pend=data;if(!ready)return;clearTimeout(timer);timer=setTimeout(function(){doPush(pend)},1500)}
+ Promise.all(ps).then(function(){
+  /* الأساس بيتحدّث بس بعد ما الرفع ينجح */
+  ops.forEach(function(o){if(base[o.doc]===old[o.doc]){base[o.doc]=d.nb[o.doc];delete dirtyAt[o.doc]}});saveBase();saveDirty();
+  st.last=new Date().toLocaleTimeString("ar-EG",{hour:"2-digit",minute:"2-digit"});set("ok")
+ }).catch(function(err){
+  /* مفيش مسح للأساس: التعديلات فاضلة معلّمة ومحاولة تانية بعد 10 ثواني */
+  set("err",emsg(err));clearTimeout(retryT);retryT=setTimeout(function(){doPush(api&&api.get?api.get():pend)},10000)})}
+function markDirty(data){try{var d=diff(data,base),n=Date.now(),c=false;d.sets.concat(d.dels).forEach(function(o){if(!dirtyAt[o.doc]){dirtyAt[o.doc]=n;c=true}});if(c)saveDirty();return d.sets.length+d.dels.length}catch(e){return 0}}
+function push(data){pend=data;if(!ready)return;if(markDirty(data)>0&&st.s!=="err")set("busy","في انتظار الرفع...");clearTimeout(timer);timer=setTimeout(function(){doPush(pend)},1500)}
 function flush(){if(!ready)return;clearTimeout(timer);doPush(api&&api.get?api.get():pend);scheduleScan(true)}
 async function boot(){
  if(booted||booting)return;var cfg=window.CX_FB;
@@ -193,7 +208,8 @@ async function boot(){
  }catch(e){set("err","مقدرتش أحمّل المزامنة (تأكد من النت).")}
  booting=false}
 window.addEventListener("cx-api",function(){api=window.__cxApi;boot();start()});
-window.addEventListener("online",function(){if(!booted)boot()});
+window.addEventListener("online",function(){if(!booted)boot();else if(ready)doPush(api&&api.get?api.get():pend)});
+document.addEventListener("visibilitychange",function(){if(!document.hidden&&ready&&api&&api.get)doPush(api.get())});
 window.CxSync={
  get:function(){return st},
  sub:function(f){subs.push(f);return function(){subs=subs.filter(function(x){return x!==f})}},
