@@ -1538,9 +1538,27 @@ function CxpFpAuth(cred){
  var ch=crypto.getRandomValues(new Uint8Array(32));
  return navigator.credentials.get({publicKey:{challenge:ch,allowCredentials:[{type:"public-key",id:CxpUnb64(cred)}],userVerification:"required",timeout:60000}}).then(function(){return true});
 }
-function CxpPinField(p){
- var h=E.createElement;
- return h("input",{className:"inp",type:"password",inputMode:"numeric",pattern:"[0-9]*",maxLength:8,autoComplete:"off",value:p.value,placeholder:p.placeholder||"",style:p.style||{textAlign:"center",letterSpacing:6,fontSize:20},onChange:function(ev){p.onChange(String(ev.target.value).replace(/\D/g,"").slice(0,8))},autoFocus:!!p.autoFocus});
+function CxpPinField(p){return E.createElement(CxPinInput,p)}
+function CxPinInput(p){
+ var h=E.createElement,ref=E.useRef(null);
+ E.useEffect(function(){
+  var el=ref.current,vv=window.visualViewport,ov=null;
+  if(!el)return;
+  var lift=function(){
+   if(!el||document.activeElement!==el){return}
+   ov=el.closest(".fixed");
+   var kb=vv?Math.max(0,Math.round(window.innerHeight-vv.height-vv.offsetTop)):0;
+   if(ov){ov.style.bottom=kb+"px";ov.setAttribute("data-cx-kb",String(kb))}
+   try{el.scrollIntoView({block:"center",behavior:"auto"})}catch(x){}
+  };
+  var drop=function(){var o=el&&el.closest(".fixed");if(o){o.style.bottom="";o.removeAttribute("data-cx-kb")}};
+  var onFocus=function(){lift();setTimeout(lift,150);setTimeout(lift,400)};
+  el.addEventListener("focus",onFocus);el.addEventListener("blur",drop);
+  if(vv){vv.addEventListener("resize",lift);vv.addEventListener("scroll",lift)}
+  if(document.activeElement===el)onFocus();
+  return function(){el.removeEventListener("focus",onFocus);el.removeEventListener("blur",drop);if(vv){vv.removeEventListener("resize",lift);vv.removeEventListener("scroll",lift)}drop()};
+ },[]);
+ return h("input",{ref:ref,className:"inp",type:"password",inputMode:"numeric",pattern:"[0-9]*",maxLength:8,autoComplete:"off",value:p.value,placeholder:p.placeholder||"",style:p.style||{textAlign:"center",letterSpacing:6,fontSize:20},onChange:function(ev){p.onChange(String(ev.target.value).replace(/\D/g,"").slice(0,8))},autoFocus:!!p.autoFocus});
 }
 
 /* ---------- غلاف القفل ---------- */
