@@ -2,7 +2,7 @@
 <html lang="ar" dir="rtl">
 <head>
 <meta charset="utf-8">
-<meta name="cx-build" content="2026-12-01-e1">
+<meta name="cx-build" content="2026-12-01-p1">
 <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
 <meta name="theme-color" content="#10303A">
 <title>برنامج العيادة</title>
@@ -1740,30 +1740,50 @@ function CxUpdateBar(){
   bl.length>0&&h("p",{"data-cx":"update-blockers",style:{fontSize:13,color:"#F6D58E",marginTop:4}},"التحديث مؤجل: "+bl.join(" · ")));
 }
 /* ===== دخل النهارده (عرض فقط، مش بيغيّر حساب الأرباح) ===== */
-function CxIncomeCalc(data,day){
+function CxIncomeCalc(data,from,to){
  var pts=data.patients||[],byId={};pts.forEach(function(p){byId[p.id]=p});
- var pays=(data.payments||[]).filter(function(x){return String(x.date||"").slice(0,10)===day&&byId[x.patientId]});
- var total=pays.reduce(function(t,x){return t+(+x.amount||0)},0),per={};
- pays.forEach(function(x){per[x.patientId]=(per[x.patientId]||0)+(+x.amount||0)});
+ var inR=function(d){d=String(d||"").slice(0,10);return d>=from&&d<=to};
+ var pays=(data.payments||[]).filter(function(x){return inR(x.date)&&byId[x.patientId]});
+ var total=pays.reduce(function(t,x){return t+(+x.amount||0)},0),per={},days={};
+ pays.forEach(function(x){per[x.patientId]=(per[x.patientId]||0)+(+x.amount||0);var d=String(x.date).slice(0,10);days[d]=(days[d]||0)+(+x.amount||0)});
  var treated={};
- (data.cases||[]).forEach(function(c){if(String(c.date||"").slice(0,10)===day&&byId[c.patientId])treated[c.patientId]=1});
- (data.plans||[]).forEach(function(p){if(byId[p.patientId]&&(p.sessions||[]).some(function(s){return String(s.date||"").slice(0,10)===day}))treated[p.patientId]=1});
+ (data.cases||[]).forEach(function(c){if(inR(c.date)&&byId[c.patientId])treated[c.patientId]=1});
+ (data.plans||[]).forEach(function(p){if(byId[p.patientId]&&(p.sessions||[]).some(function(s){return inR(s.date)}))treated[p.patientId]=1});
  var rows=Object.keys(per).map(function(id){return{id:id,name:byId[id].name,amt:per[id]}}).sort(function(a,b){return b.amt-a.amt});
- return{total:total,count:pays.length,payers:rows.length,treated:Object.keys(treated).length,rows:rows};
+ var dayRows=Object.keys(days).sort().reverse().map(function(d){return{d:d,amt:days[d]}});
+ return{total:total,count:pays.length,payers:rows.length,treated:Object.keys(treated).length,rows:rows,dayRows:dayRows};
+}
+/* الأسبوع بيبدأ من السبت (التقويم المصري). الشهر من أول الشهر لحد النهارده. */
+function CxIncomePeriod(kind,t,cf,ct){
+ var dow=CxPd(t).getDay(),since=(dow+1)%7,ws=CxAdd(t,-since);
+ var ms=t.slice(0,8)+"01",pm=CxAdd(ms,-1),pms=pm.slice(0,8)+"01";
+ if(kind==="yesterday"){var y=CxAdd(t,-1);return{from:y,to:y,title:"امبارح",cmp:null}}
+ if(kind==="week")return{from:ws,to:t,title:"الأسبوع ده (من السبت)",cmp:{label:"الأسبوع اللي فات",from:CxAdd(ws,-7),to:CxAdd(ws,-1)}};
+ if(kind==="lastweek")return{from:CxAdd(ws,-7),to:CxAdd(ws,-1),title:"الأسبوع اللي فات",cmp:null};
+ if(kind==="month")return{from:ms,to:t,title:"الشهر ده",cmp:{label:"الشهر اللي فات",from:pms,to:pm}};
+ if(kind==="custom"){var f=cf||t,e=ct||f;if(f>e){var x=f;f=e;e=x}return{from:f,to:e,title:f===e?f:("من "+f+" لـ "+e),cmp:null}}
+ return{from:t,to:t,title:"النهارده",cmp:{label:"امبارح",from:CxAdd(t,-1),to:CxAdd(t,-1)}};
 }
 function CxIncomeToday({data}){
- var h=E.createElement,r=E.useState(false),open=r[0],setOpen=r[1];
- var t=Ba(),c=CxIncomeCalc(data,t),y=CxIncomeCalc(data,CxAdd(t,-1));
+ var h=E.createElement,r=E.useState(false),open=r[0],setOpen=r[1],r2=E.useState("today"),kind=r2[0],setKind=r2[1],r3=E.useState(""),cf=r3[0],setCf=r3[1],r4=E.useState(""),ct=r4[0],setCt=r4[1];
+ var t=Ba(),P=CxIncomePeriod(kind,t,cf,ct),c=CxIncomeCalc(data,P.from,P.to),y=P.cmp?CxIncomeCalc(data,P.cmp.from,P.cmp.to):null;
+ var kinds=[["today","النهارده"],["yesterday","امبارح"],["week","الأسبوع ده"],["lastweek","الأسبوع اللي فات"],["month","الشهر ده"],["custom","تاريخ تاني"]];
+ var multi=P.from!==P.to;
  return h("div",{className:"card","data-cx":"income-today"},
+  h("div",{className:"flex flex-wrap gap-2 mb-3","data-cx":"income-periods"},kinds.map(function(k){return h("button",{key:k[0],type:"button","data-cx":"period-"+k[0],className:"chip"+(kind===k[0]?" on":""),style:{padding:"4px 12px",fontSize:13},onClick:function(){setKind(k[0]);if(k[0]==="custom"&&!cf){setCf(t);setCt(t)}}},k[1])})),
+  kind==="custom"&&h("div",{className:"grid grid-cols-2 gap-2 mb-3"},
+   h("label",{className:"text-sm muted"},"من",h("input",{className:"inp","data-cx":"custom-from",type:"date",value:cf,max:t,onChange:function(ev){setCf(ev.target.value)}})),
+   h("label",{className:"text-sm muted"},"إلى",h("input",{className:"inp","data-cx":"custom-to",type:"date",value:ct,max:t,onChange:function(ev){setCt(ev.target.value)}}))),
   h("button",{type:"button",onClick:function(){setOpen(!open)},style:{background:"none",border:"none",padding:0,fontFamily:"inherit",color:"inherit",width:"100%",textAlign:"right",cursor:"pointer"}},
    h("div",{className:"flex items-center justify-between"},
-    h("p",{className:"font-bold"},"💰 اتحصّل النهارده"),
+    h("p",{className:"font-bold","data-cx":"income-title"},"💰 اتحصّل "+P.title),
     h("span",{className:"pill","data-cx":"income-total",style:{background:"#DDF3E4",color:"#1B7A43",fontSize:16,fontWeight:800}},J(c.total)+" ج")),
-   h("p",{className:"text-sm muted",style:{marginTop:6}},c.count===0?"مفيش دفعات اتسجلت النهارده لسه":(c.count+" دفعة من "+c.payers+" عيان")+(c.treated>0?" · اتعالج "+c.treated+" النهارده":"")),
-   c.count===0&&c.treated>0&&h("p",{className:"text-sm muted"},"اتعالج "+c.treated+" النهارده"),
-   h("p",{className:"text-sm muted",style:{marginTop:2}},"امبارح: "+J(y.total)+" ج"+(open?"  ▲":"  ▼"))),
-  open&&c.rows.length>0&&h("div",{className:"flex flex-col gap-1",style:{marginTop:10,borderTop:"1px solid #EDF3F2",paddingTop:8}},c.rows.map(function(x){return h("div",{key:x.id,className:"flex items-center justify-between text-sm"},h("span",null,x.name),h("b",{style:{color:"#1B7A43"}},J(x.amt)+" ج"))})),
-  open&&h("p",{className:"text-sm muted",style:{marginTop:8}},"ده فلوس اتدفعت النهارده بتاريخ الدفعة، مش أرباح. حساب الأرباح لسه من صفحة الأرباح المحمية."));
+   h("p",{className:"text-sm muted",style:{marginTop:6}},c.count===0?"مفيش دفعات في الفترة دي":(c.count+" دفعة من "+c.payers+" عيان")+(c.treated>0?" · اتعالج "+c.treated:"")),
+   c.count===0&&c.treated>0&&h("p",{className:"text-sm muted"},"اتعالج "+c.treated),
+   h("p",{className:"text-sm muted",style:{marginTop:2}},(y?P.cmp.label+": "+J(y.total)+" ج":"")+(open?"  ▲":"  ▼"))),
+  open&&multi&&c.dayRows.length>0&&h("div",{className:"flex flex-col gap-1","data-cx":"income-days",style:{marginTop:10,borderTop:"1px solid #EDF3F2",paddingTop:8}},h("p",{className:"text-sm font-semibold"},"حسب اليوم"),c.dayRows.map(function(x){return h("div",{key:x.d,className:"flex items-center justify-between text-sm"},h("span",{style:{direction:"ltr"}},x.d),h("b",null,J(x.amt)+" ج"))})),
+  open&&c.rows.length>0&&h("div",{className:"flex flex-col gap-1",style:{marginTop:10,borderTop:"1px solid #EDF3F2",paddingTop:8}},h("p",{className:"text-sm font-semibold"},"حسب العيان"),c.rows.map(function(x){return h("div",{key:x.id,className:"flex items-center justify-between text-sm"},h("span",null,x.name),h("b",{style:{color:"#1B7A43"}},J(x.amt)+" ج"))})),
+  open&&h("p",{className:"text-sm muted",style:{marginTop:8}},"ده فلوس اتدفعت بتاريخ الدفعة، مش أرباح. حساب الأرباح لسه من صفحة الأرباح المحمية."));
 }
 function En(){return E.createElement(E.Fragment,null,E.createElement(CxLockWrap,null,E.createElement(EnMain,null)),E.createElement(CxUpdateBar,null))}
 
