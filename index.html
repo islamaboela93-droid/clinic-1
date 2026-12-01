@@ -2,7 +2,7 @@
 <html lang="ar" dir="rtl">
 <head>
 <meta charset="utf-8">
-<meta name="cx-build" content="2026-12-01-c1">
+<meta name="cx-build" content="2026-12-01-d1">
 <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
 <meta name="theme-color" content="#10303A">
 <title>برنامج العيادة</title>
@@ -192,13 +192,15 @@ function CxPromoList({data,setData}){
  var ini=DEF;try{ini=localStorage.getItem("clinic:promoTpl")||DEF}catch(x){}
  var r1=E.useState(ini),tpl=r1[0],sTpl=r1[1],r2=E.useState("all"),fl=r2[0],sFl=r2[1],r3=E.useState({}),ex=r3[0],sEx=r3[1];
  var save=function(v){sTpl(v);try{localStorage.setItem("clinic:promoTpl",v)}catch(x){}};
- var list=data.patients.filter(function(p){return CxWa(p.phone,"x")}).filter(function(p){
+ var optOut=data.patients.filter(function(p){return p.noPromo&&CxWa(p.phone,"x")});
+ var list=data.patients.filter(function(p){return CxWa(p.phone,"x")&&!p.noPromo}).filter(function(p){
   var d=CxDaysAgo(CxLastVisit(data,p));
   if(fl==="old")return d>=90;
   if(fl==="new")return CxDaysAgo(p.createdAt)<=30;
   return true;
  });
  var noPhone=data.patients.length-data.patients.filter(function(p){return CxWa(p.phone,"x")}).length;
+ var setOpt=function(id,v){setData(function(k){return Object.assign({},k,{patients:k.patients.map(function(x){return x.id===id?Object.assign({},x,{noPromo:v}):x})})})};
  var chosen=list.filter(function(p){return!ex[p.id]});
  var done=chosen.filter(function(p){return p.promoAt===t}).length;
  var mk=function(p){return tpl.replace(/\{الاسم\}/g,String(p.name||"").trim().split(/\s+/)[0]||"").replace(/\{العيادة\}/g,data.clinicName||"")};
@@ -215,9 +217,12 @@ function CxPromoList({data,setData}){
    return h("div",{key:p.id,className:"card flex items-center gap-2",style:{padding:10,opacity:on?1:.5}},
     h("input",{type:"checkbox",checked:on,onChange:function(){sEx(function(o){var n=Object.assign({},o);if(n[p.id])delete n[p.id];else n[p.id]=1;return n})},style:{width:20,height:20,flexShrink:0}}),
     h("span",{style:{minWidth:0,flex:1}},h("span",{className:"block font-bold"},p.name),h("span",{className:"block text-sm muted"},(lv?"آخر زيارة "+String(lv).slice(0,10):"")+(p.promoAt?(lv?" · ":"")+"آخر دعاية "+p.promoAt:""))),
+    on&&h("button",{type:"button","aria-label":"رفض الدعاية",title:"العيان ده طلب يوقف الرسايل",className:"btn btn-soft",style:{padding:"6px 10px",fontSize:13},onClick:function(){setOpt(p.id,true)}},"🚫 وقف"),
     on&&h("a",{href:wa,target:"_blank",rel:"noopener",onClick:function(){mark(p.id)},className:"btn",style:{padding:"6px 14px",fontSize:14,background:p.promoAt===t?"#EAF0F0":"#DDF3E4",color:p.promoAt===t?"#5E7B82":"#1B7A43"}},"💬 "+(p.promoAt===t?"اتبعت ✓":"ابعت")));
-  })));
+  })),
+  optOut.length>0&&h("div",{style:{marginTop:14},"data-cx":"optout-list"},h("p",{className:"text-sm font-semibold mb-1",style:{color:"#B3362E"}},"طلبوا يوقفوا الدعاية ("+optOut.length+") — مش بيظهروا فوق"),optOut.map(function(p){return h("div",{key:p.id,className:"card flex items-center gap-2",style:{padding:8,marginBottom:6}},h("span",{className:"font-bold",style:{flex:1}},p.name),h("button",{type:"button",className:"chip",onClick:function(){setOpt(p.id,false)}},"رجّعه للقائمة"))})));
 }
+
 
 function CxWaBtns({data,setData,only}){
  var h=E.createElement,r=E.useState(null),m=r[0],sM=r[1];
@@ -635,7 +640,7 @@ function shrink(file){return new Promise(res=>{if(!file.type.startsWith("image/"
 function CxEditBtn({onClick}){return E.createElement("button",{type:"button",className:"iconbtn","aria-label":"تعديل",title:"تعديل",onClick:onClick,style:{fontSize:17}},"✏️")}
 function mm({onSave:e,initial:z,edit:ed}){
  const h=E.createElement;z=z||{};
- const[a,t]=E.useState(z.name||""),[l,r]=E.useState(z.phone||""),[ag,sAg]=E.useState(z.age||""),[pt,sPt]=E.useState(z.prevTreatment||""),[mh,sMh]=E.useState(z.medical||[]),[mn,sMn]=E.useState(z.medicalNotes||""),[md,sMd]=E.useState(z.medications||"");
+ const[a,t]=E.useState(z.name||""),[l,r]=E.useState(z.phone||""),[ag,sAg]=E.useState(z.age||""),[pt,sPt]=E.useState(z.prevTreatment||""),[mh,sMh]=E.useState(z.medical||[]),[mn,sMn]=E.useState(z.medicalNotes||""),[np,sNp]=E.useState(!!z.noPromo),[md,sMd]=E.useState(z.medications||"");
  const tg=c=>sMh(v=>v.includes(c)?v.filter(x=>x!==c):[...v,c]),ok=a.trim();
  return h("div",null,
   h(le,{label:"اسم العيان"},h("input",{className:"inp",autoFocus:!ed,value:a,onChange:o=>t(o.target.value),placeholder:"الاسم بالكامل"})),
@@ -643,11 +648,12 @@ function mm({onSave:e,initial:z,edit:ed}){
    h(le,{label:"رقم التليفون (اختياري)"},h("input",{className:"inp",inputMode:"tel",value:l,onChange:o=>r(o.target.value),placeholder:"01xxxxxxxxx",style:CxPhone(l).ok?undefined:{borderColor:"#C0392B",color:"#C0392B"},"aria-invalid":!CxPhone(l).ok}),!CxPhone(l).ok&&h("p",{className:"text-sm",role:"alert","data-cx":"phone-bad",style:{color:"#C0392B",marginTop:4}},"الرقم مش صحيح (لازم 11 رقم يبدأ بـ 01) — مش هتتبعتله واتساب")),
    h(le,{label:"السن (اختياري)"},h("input",{className:"inp",inputMode:"numeric",value:ag,onChange:o=>sAg(o.target.value),placeholder:"مثلاً: 35"}))),
   h(le,{label:"العلاج السابق (اختياري)"},h("textarea",{className:"inp",rows:3,value:pt,onChange:o=>sPt(o.target.value),placeholder:"أي علاج اتعمل قبل كده، هنا أو عند دكتور تاني"})),
+  h("label",{className:"flex items-center gap-2 mb-2",style:{fontSize:14}},h("input",{type:"checkbox","data-cx":"nopromo",checked:np,onChange:o=>sNp(o.target.checked),style:{width:18,height:18}}),"العيان طلب يوقف رسايل الدعاية"),
   h("p",{className:"font-bold mb-2 mt-2"},"التاريخ الطبي (Medical History)"),
   h("div",{className:"flex flex-wrap gap-2 mb-3"},MH.map(c=>h("button",{key:c,type:"button","aria-pressed":mh.includes(c),className:"chip"+(mh.includes(c)?" on":""),onClick:()=>tg(c)},c))),
   h(le,{label:"أدوية بياخدها حالياً"},h("input",{className:"inp",value:md,onChange:o=>sMd(o.target.value),placeholder:"اختياري"})),
   h(le,{label:"ملاحظات طبية تانية"},h("textarea",{className:"inp",rows:2,value:mn,onChange:o=>sMn(o.target.value),placeholder:"أي حاجة مهمة تتعرف عن حالته"})),
-  h("button",{className:"btn btn-primary btn-block",disabled:!ok,style:{opacity:ok?1:.5},onClick:()=>e({name:a.trim(),phone:CxPhone(l).text,age:String(ag).trim(),prevTreatment:pt.trim(),medical:mh,medications:md.trim(),medicalNotes:mn.trim()})},h(na,{size:18})," ",ed?"حفظ التعديل":"حفظ العيان"))}
+  h("button",{className:"btn btn-primary btn-block",disabled:!ok,style:{opacity:ok?1:.5},onClick:()=>e({name:a.trim(),phone:CxPhone(l).text,noPromo:np,age:String(ag).trim(),prevTreatment:pt.trim(),medical:mh,medications:md.trim(),medicalNotes:mn.trim()})},h(na,{size:18})," ",ed?"حفظ التعديل":"حفظ العيان"))}
 function PInfo({p,onEdit}){
  const h=E.createElement,mh=p.medical||[],has=mh.length>0||p.medicalNotes||p.medications;
  const row=(lb,v)=>v?h("div",{className:"mb-2"},h("p",{className:"text-sm muted font-semibold"},lb),h("p",{style:{whiteSpace:"pre-wrap"}},v)):null;
