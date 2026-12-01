@@ -34,7 +34,8 @@ function applyRemote(prev,ops,base,dAt){
   var arr=chg[k]||(chg[k]=(next[k]||[]).slice());
   var idx=-1;for(var i=0;i<arr.length;i++){if(arr[i]&&String(arr[i].id)===op.id){idx=i;break}}
   var cur=idx>=0?hash(JSON.stringify(arr[idx])):null;
-  var dirty=idx>=0&&base[op.doc]!==undefined&&base[op.doc]!=="x"&&cur!==base[op.doc];
+  /* تعديل محلي حقيقي = متسجّل في dirtyAt. اختلاف من نسخة قديمة بس مش بيكسب على السيرفر */
+  var dirty=idx>=0&&base[op.doc]!==undefined&&base[op.doc]!=="x"&&cur!==base[op.doc]&&dAt[op.doc]!==undefined;
   if(dirty&&!(op.ts&&dAt[op.doc]&&op.ts>dAt[op.doc]))return;
   if(dirty)conflicts++;
   if(op.del){if(idx>=0){arr.splice(idx,1);changed=true}nb[op.doc]="x";return}
@@ -46,7 +47,7 @@ function applyRemote(prev,ops,base,dAt){
  Object.keys(chg).forEach(function(k){next[k]=chg[k]});
  return{next:changed?next:prev,nb:nb,changed:changed,conflicts:conflicts}}
 /* ====== الربط مع Firebase ====== */
-var api=null,user=null,db=null,auth=null,fs=null,AU=null,unsub=null,ready=false,timer=null,booted=false,booting=false,pend=null;
+var srv={},api=null,user=null,db=null,auth=null,fs=null,AU=null,unsub=null,ready=false,timer=null,booted=false,booting=false,pend=null;
 var base={};try{base=JSON.parse(localStorage.getItem(BK)||"{}")}catch(e){}
 function saveBase(){try{localStorage.setItem(BK,JSON.stringify(base))}catch(e){}}
 function emsg(e){var c=(e&&e.code)||"";
@@ -159,11 +160,13 @@ function stop(){if(unsub){try{unsub()}catch(e){}unsub=null}ready=false;stopFiles
 function start(){
  if(!user||!api||!db||unsub)return;
  try{if(localStorage.getItem(UK)!==user.uid){base={};saveBase();localStorage.setItem(UK,user.uid)}}catch(e){}
- ready=false;set("busy","بيتزامن...");
+ ready=false;srv={};guardN=0;set("busy","بيتزامن...");
  unsub=fs.onSnapshot(fs.collection(db,"records"),function(snap){
   var ops=[];
   snap.docChanges().forEach(function(c){
-   if(c.type==="removed"||c.doc.metadata.hasPendingWrites)return;
+   if(c.type==="removed"){delete srv[c.doc.id];return}
+   try{srv[c.doc.id]=c.doc.data().del?2:1}catch(e){}
+   if(c.doc.metadata.hasPendingWrites)return;
    var x=c.doc.data();ops.push({doc:c.doc.id,k:x.k,id:String(x.id),del:!!x.del,d:x.d,ts:x.ts||0})});
   if(ops.length){
    var b0=Object.assign({},base),dA0=Object.assign({},dirtyAt),r=applyRemote(api.get(),ops,base,dA0);
@@ -171,14 +174,37 @@ function start(){
    ops.forEach(function(o){if(r.nb[o.doc]!==b0[o.doc])delete dirtyAt[o.doc]});saveDirty();
    if(r.conflicts)st.msg="تعارض: سجل اتعدّل على الموبايلين، اتاخد الأحدث.";
    if(r.changed)api.set(function(prev){return applyRemote(prev,ops,b0,dA0).next})}
-  if(!ready){ready=true;doPush(api.get())}
+  if(!ready){
+   /* ماننتظرش رد من الكاش المحلي: لازم أول رد حقيقي من السيرفر قبل أي رفع */
+   if(snap.metadata.fromCache)return;
+   ready=true;
+   var cur0=api.get();doPush(cur0,{noDel:true});
+   setTimeout(function(){doPush(api.get())},4000)}
   else if(!snap.metadata.hasPendingWrites&&st.s!=="err")set("ok")
  },function(err){set("err",emsg(err))});
  startFiles()}
-var retryT=null;
-function doPush(data){
+var retryT=null,guardN=0;
+/* حماية: نسخة قديمة أو أصغر مش بتكتب حذف ولا بترفع فوق السيرفر */
+function srvLive(){var n=0;Object.keys(srv).forEach(function(d){if(srv[d]===1&&d!=="__meta")n++});return n}
+function cntRecs(data){var n=0;KEYS.forEach(function(k){n+=(data[k]||[]).length});return n}
+function doPush(data,opt){
+ opt=opt||{};
  if(!user||!db||!ready||!data)return;
  var d=diff(data,base);
+ /* 1) المزامنة التلقائية مش بتكتب حذف إلا لسجل لسه موجود على السيرفر، وبعد أول تنزيل، وبعدد صغير */
+ /* مفيش رفع لسجل موجود على السيرفر (أو ماسوح عليه) إلا لو متعدّل فعلًا على الموبايل ده */
+ d.sets=d.sets.filter(function(o){if(dirtyAt[o.doc]!==undefined)return true;if(opt.noDel)return srv[o.doc]===undefined;return srv[o.doc]!==2});
+ if(opt.noDel)d.dels=[];
+ else{
+  d.dels=d.dels.filter(function(o){return srv[o.doc]===1});
+  var lim=Math.max(5,Math.ceil(srvLive()*0.03));
+  if(d.dels.length>lim){console.warn("sync: blocked mass delete",d.dels.length);d.dels=[];st.msg="اتمنع حذف جماعي تلقائي."}}
+ /* 2) لو النسخة المحلية أقل بكتير من السيرفر: ماترفعش حاجة، نزّل وادمج بس */
+ var sl=srvLive();
+ if(sl>=20&&cntRecs(data)<sl*0.7){
+  console.warn("sync: local copy much smaller than server, upload skipped");
+  if(guardN++<3){clearTimeout(retryT);retryT=setTimeout(function(){doPush(api&&api.get?api.get():pend)},5000)}
+  set("ok");return}
  if(!d.sets.length&&!d.dels.length){st.last=new Date().toLocaleTimeString("ar-EG",{hour:"2-digit",minute:"2-digit"});set("ok");return}
  var ts=Date.now(),ops=d.sets.map(function(o){return{doc:o.doc,v:{k:o.k,id:o.id,d:o.d,del:false,ts:ts}}}).concat(d.dels.map(function(o){return{doc:o.doc,v:{k:o.k,id:o.id,d:"",del:true,ts:ts}}}));
  var old={};ops.forEach(function(o){old[o.doc]=base[o.doc]});
@@ -226,7 +252,7 @@ window.CxSync={
   try{await AU.signInWithEmailAndPassword(auth,String(email||"").trim(),pw)}catch(e){throw new Error(emsg(e))}},
  logout:function(){if(AU&&auth)AU.signOut(auth)},
  _core:{diff:diff,applyRemote:applyRemote,hash:hash,KEYS:KEYS},
- _t:{env:function(F,D,U){fs=F;db=D;user=U},setReady:function(v){fready=v},procMeta:procMeta,scan:scan,iGet:iGet,iPut:iPut,iDel:iDel,iKeys:iKeys,fb:function(){return fb},setShrink:function(f){shrinkImpl=f},startFiles:startFiles,stopFiles:stopFiles,flushQ:function(){return runFq()}}
+ _t:{srv:function(){return srv},start:start,doPush:doPush,env:function(F,D,U){fs=F;db=D;user=U},setReady:function(v){fready=v},procMeta:procMeta,scan:scan,iGet:iGet,iPut:iPut,iDel:iDel,iKeys:iKeys,fb:function(){return fb},setShrink:function(f){shrinkImpl=f},startFiles:startFiles,stopFiles:stopFiles,flushQ:function(){return runFq()}}
 };
 if(window.__cxApi){api=window.__cxApi}
 boot();
