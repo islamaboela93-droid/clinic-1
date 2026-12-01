@@ -2,7 +2,7 @@
 (function(){
 "use strict";
 var FB="https://www.gstatic.com/firebasejs/10.14.1/";
-var KEYS=["patients","cases","payments","expenses","appointments","plans","labJobs","ortho","pfIncome","pfExpenses"];
+var KEYS=["patients","cases","payments","expenses","appointments","plans","labJobs","ortho","pfIncome","pfExpenses","trash"];
 var DIRT_KEY="clinic:syncdirty",dirtyAt={};try{dirtyAt=JSON.parse(localStorage.getItem(DIRT_KEY)||"{}")}catch(e){}
 function saveDirty(){try{localStorage.setItem(DIRT_KEY,JSON.stringify(dirtyAt))}catch(e){}}
 var BK="clinic:syncbase",UK="clinic:syncuid";
