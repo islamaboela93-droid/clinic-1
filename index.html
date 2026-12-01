@@ -2,7 +2,7 @@
 <html lang="ar" dir="rtl">
 <head>
 <meta charset="utf-8">
-<meta name="cx-build" content="2026-12-01-inc1">
+<meta name="cx-build" content="2026-12-01-b1">
 <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
 <meta name="theme-color" content="#10303A">
 <title>برنامج العيادة</title>
@@ -299,6 +299,19 @@ function CxSessForm({plan,paid,onSave}){
   h("button",{className:"btn btn-primary btn-block",onClick:function(){onSave({date:dt,note:nt.trim()},de(pa))}},h(na,{size:18})," تسجيل الجلسة"));
 }
 
+function CxPostExtWarn(p){
+ var h=E.createElement,txt=((p.medical||[]).join(" | ")+" | "+(p.medicalNotes||"")+" | "+(p.medications||""));
+ var w=[];
+ if(/بنسلين|بنسيلين|penicillin|amoxi|اموكس|أموكس/i.test(txt))w.push("حساسية بنسلين — راجع المضاد الحيوي قبل الإرسال (الافتراضي Hibiotic من عائلة البنسلين)");
+ if(/كلى|كلي|كلية|kidney|renal/i.test(txt))w.push("أمراض كلى — راجع جرعة/نوع المسكن (Biprofenid) والمضاد");
+ if(/كبد|liver|hepat/i.test(txt))w.push("أمراض كبد — راجع الأدوية قبل الإرسال");
+ if(/حمل|حامل|pregnan/i.test(txt))w.push("حمل — راجع الأدوية قبل الإرسال");
+ if(!w.length)return null;
+ return h("div",{role:"alert","data-cx":"postext-warn",style:{background:"#C0392B",color:"#fff",borderRadius:12,padding:"8px 12px",marginTop:10}},
+  h("p",{className:"font-bold",style:{fontSize:14}},"⚠ تنبيه قبل إرسال الأدوية"),
+  w.map(function(x){return h("p",{key:x,className:"text-sm",style:{marginTop:3}},"• "+x)}),
+  h("p",{className:"text-sm",style:{marginTop:3,opacity:.9}},"الأدوية الافتراضية لم تتغير. عدّلها بنفسك لو لزم."));
+}
 function CxPostExt({p,data,setData}){
  var h=E.createElement,r1=E.useState(false),open=r1[0],setOpen=r1[1];
  var isExt=function(t){return /خلع|قلع|extract/i.test(String(t||""))};
@@ -312,6 +325,7 @@ function CxPostExt({p,data,setData}){
  var wa=CxWa(p.phone,full),sm=CxSms(p.phone,full);
  return h("div",{className:"card",style:{padding:14,borderColor:"#F2C9C4"}},
   h("button",{onClick:function(){setOpen(!open)},style:{background:"none",border:"none",padding:0,fontFamily:"inherit",color:"inherit",width:"100%",textAlign:"right",cursor:"pointer"}},h("span",{className:"font-bold"},"🦷 تعليمات ما بعد الخلع والأدوية "+(open?"▲":"▼"))),
+  CxPostExtWarn(p),
   open&&h("div",{style:{marginTop:10}},
    h("p",{className:"text-sm muted",style:{marginBottom:4}},"التعليمات (عدّلها لو حابب):"),
    h("textarea",{className:"inp",rows:9,value:txt,onChange:function(ev){setTxt(ev.target.value)}}),
