@@ -1755,6 +1755,14 @@ function CxProfitPage(props){
    CxpDownload("expenses-"+per+".csv",CxpCsv(rowsX));
   }},"📤 تصدير المصروفات CSV"));
 }
+var CX_BUILD="2026-12-01-pin3";
+function CxBuildTag(){return E.createElement("p",{"data-cx":"build",style:{fontSize:11,color:"#9AAFB3",marginTop:10,direction:"ltr",textAlign:"center"}},"v "+CX_BUILD)}
+function CxTopPanel(child,onClose){
+ var h=E.createElement;
+ return h("div",{"data-cx":"top-panel",onClick:function(ev){ev.stopPropagation()},style:{position:"fixed",top:0,left:0,right:0,zIndex:9999,background:"#fff",padding:"14px 16px 16px",borderRadius:"0 0 24px 24px",boxShadow:"0 8px 30px rgba(0,0,0,.35)",maxHeight:"45vh",overflowY:"auto",maxWidth:560,margin:"0 auto"}},
+  h("div",{style:{display:"flex",justifyContent:"flex-end"}},h("button",{type:"button","aria-label":"إغلاق",className:"iconbtn",onClick:onClose},"✕")),
+  child);
+}
 function CxProfitGate(props){
  var h=E.createElement,cfg=CxpLoad();
  var r=E.useState(function(){return (window.__cxProfitUntil||0)>Date.now()}),ok=r[0],setOk=r[1];
@@ -1769,14 +1777,17 @@ function CxProfitGate(props){
   h("div",{style:{fontSize:44}},"🔐"),
   h("p",{className:"font-bold",style:{margin:"8px 0"}},"صفحة الأرباح محمية"),
   h("p",{className:"text-sm muted",style:{marginBottom:12}},cfg.cred?"البصمة متسجلة لكنها مش متاحة في الطريقة اللي فاتح بيها البرنامج دلوقتي (محتاجة رابط https).":"فعّل البصمة (أو رقم سري للأرباح) الأول من الإعدادات."),
-  h("button",{className:"btn btn-primary",onClick:function(){props.open("settings")}},"⚙️ فتح إعدادات الأمان"));
- return h("div",{className:"text-center",style:{padding:"10px 0"}},
-  h("div",{style:{fontSize:44}},"🔐"),
+  h("button",{className:"btn btn-primary",onClick:function(){props.open("settings")}},"⚙️ فتح إعدادات الأمان"),CxBuildTag());
+ var showPin=pinOk&&(!fpOk||usePin);
+ var body=h("div",{className:"text-center",style:{padding:"10px 0"}},
+  h("div",{style:{fontSize:showPin?30:44}},"🔐"),
   h("p",{className:"font-bold",style:{margin:"8px 0 12px"}},"صفحة الأرباح محمية"),
   fpOk&&h("button",{className:"btn btn-primary btn-block",onClick:fp},"👆 افتح بالبصمة"),
   pinOk&&(!fpOk||usePin)&&h("div",{style:{marginTop:12}},CxpPinField({value:pin,onChange:function(v){setPin(v);setMsg("");if(v.length>=4&&v.length===8)tryPin(v)},placeholder:"رقم سري الأرباح",autoFocus:!fpOk}),h("button",{className:"btn btn-dark btn-block",style:{marginTop:8},disabled:pin.length<4,onClick:function(){tryPin(pin)}},"فتح")),
   pinOk&&fpOk&&!usePin&&h("button",{style:{background:"none",border:"none",marginTop:12,color:"#5E7B82",fontFamily:"inherit",cursor:"pointer",fontSize:14},onClick:function(){setUsePin(true)}},"استخدم الرقم السري"),
-  msg&&h("p",{className:"text-sm font-semibold",style:{color:"#9A5A06",marginTop:10}},msg));
+  msg&&h("p",{className:"text-sm font-semibold",style:{color:"#9A5A06",marginTop:10}},msg),
+  CxBuildTag());
+ return showPin?CxTopPanel(body,function(){props.open("")}):body;
 }
 
 /* ---------- CSV ---------- */
