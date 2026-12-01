@@ -2,7 +2,7 @@
 <html lang="ar" dir="rtl">
 <head>
 <meta charset="utf-8">
-<meta name="cx-build" content="2026-12-01-b1">
+<meta name="cx-build" content="2026-12-01-c1">
 <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
 <meta name="theme-color" content="#10303A">
 <title>برنامج العيادة</title>
@@ -70,8 +70,18 @@ function CxDs(dt){return dt.getFullYear()+"-"+String(dt.getMonth()+1).padStart(2
 function CxAdd(s,n){var dt=CxPd(s);dt.setDate(dt.getDate()+n);return CxDs(dt)}
 function CxTime(t){if(!t)return"";var p=String(t).split(":").map(Number),h12=p[0]%12||12;return h12+":"+String(p[1]||0).padStart(2,"0")+" "+(p[0]>=12?"م":"ص")}
 function CxLabel(s){var t=Ba();if(s===t)return"النهارده";if(s===CxAdd(t,1))return"بكره";var dt=CxPd(s);return CxDN[dt.getDay()]+" "+dt.getDate()+"/"+(dt.getMonth()+1)}
-function CxWa(phone,text){var dg=String(phone||"").replace(/\D/g,"");if(!dg)return"";if(dg.indexOf("00")===0)dg=dg.slice(2);else if(dg.charAt(0)==="0")dg="20"+dg.slice(1);return"https://wa.me/"+dg+(text?"?text="+encodeURIComponent(text):"")}
-function CxSms(phone,text){var dg=String(phone||"").replace(/\D/g,"");if(!dg)return"";if(dg.indexOf("00")===0)dg=dg.slice(2);else if(dg.charAt(0)==='0')dg="20"+dg.slice(1);return"sms:+"+dg+(text?"?body="+encodeURIComponent(text):"")}
+function CxPhone(raw){
+ var t=String(raw==null?"":raw).replace(/[\u0660-\u0669]/g,function(c){return String(c.charCodeAt(0)-1632)}).replace(/[\u06F0-\u06F9]/g,function(c){return String(c.charCodeAt(0)-1776)}).trim();
+ if(!t)return{text:"",wa:"",ok:true,empty:true};
+ var intl=/^(\+|00)/.test(t),dg=t.replace(/\D/g,"");
+ if(intl){dg=dg.replace(/^00/,"");if(dg.indexOf("20")===0&&/^20(10|11|12|15)\d{8}$/.test(dg)){return{text:"0"+dg.slice(2),wa:dg,ok:true}}var okI=dg.length>=8&&dg.length<=15&&dg.charAt(0)!=="0";return{text:"+"+dg,wa:okI?dg:"",ok:okI}}
+ if(/^20(10|11|12|15)\d{8}$/.test(dg))dg="0"+dg.slice(2);
+ else if(/^(10|11|12|15)\d{8}$/.test(dg))dg="0"+dg;
+ var okE=/^01[0125]\d{8}$/.test(dg);
+ return{text:dg,wa:okE?"20"+dg.slice(1):"",ok:okE};
+}
+function CxWa(phone,text){var q=CxPhone(phone);if(!q.wa)return"";return"https://wa.me/"+q.wa+(text?"?text="+encodeURIComponent(text):"")}
+function CxSms(phone,text){var q=CxPhone(phone);if(!q.wa)return"";return"sms:+"+q.wa+(text?"?body="+encodeURIComponent(text):"")}
 function CxCrit(p){return((p&&p.medical)||[]).filter(function(x){return CxNONCRIT.indexOf(x)<0})}
 function CxCal({size}){return E.createElement("svg",{width:size||22,height:size||22,viewBox:"0 0 24 24",fill:"none",stroke:"currentColor",strokeWidth:2,strokeLinecap:"round",strokeLinejoin:"round","aria-hidden":"true"},E.createElement("rect",{x:3,y:4,width:18,height:18,rx:2}),E.createElement("path",{d:"M16 2v4M8 2v4M3 10h18"}))}
 
@@ -630,14 +640,14 @@ function mm({onSave:e,initial:z,edit:ed}){
  return h("div",null,
   h(le,{label:"اسم العيان"},h("input",{className:"inp",autoFocus:!ed,value:a,onChange:o=>t(o.target.value),placeholder:"الاسم بالكامل"})),
   h("div",{className:"grid grid-cols-2 gap-3"},
-   h(le,{label:"رقم التليفون (اختياري)"},h("input",{className:"inp",inputMode:"tel",value:l,onChange:o=>r(o.target.value),placeholder:"01xxxxxxxxx"})),
+   h(le,{label:"رقم التليفون (اختياري)"},h("input",{className:"inp",inputMode:"tel",value:l,onChange:o=>r(o.target.value),placeholder:"01xxxxxxxxx",style:CxPhone(l).ok?undefined:{borderColor:"#C0392B",color:"#C0392B"},"aria-invalid":!CxPhone(l).ok}),!CxPhone(l).ok&&h("p",{className:"text-sm",role:"alert","data-cx":"phone-bad",style:{color:"#C0392B",marginTop:4}},"الرقم مش صحيح (لازم 11 رقم يبدأ بـ 01) — مش هتتبعتله واتساب")),
    h(le,{label:"السن (اختياري)"},h("input",{className:"inp",inputMode:"numeric",value:ag,onChange:o=>sAg(o.target.value),placeholder:"مثلاً: 35"}))),
   h(le,{label:"العلاج السابق (اختياري)"},h("textarea",{className:"inp",rows:3,value:pt,onChange:o=>sPt(o.target.value),placeholder:"أي علاج اتعمل قبل كده، هنا أو عند دكتور تاني"})),
   h("p",{className:"font-bold mb-2 mt-2"},"التاريخ الطبي (Medical History)"),
   h("div",{className:"flex flex-wrap gap-2 mb-3"},MH.map(c=>h("button",{key:c,type:"button","aria-pressed":mh.includes(c),className:"chip"+(mh.includes(c)?" on":""),onClick:()=>tg(c)},c))),
   h(le,{label:"أدوية بياخدها حالياً"},h("input",{className:"inp",value:md,onChange:o=>sMd(o.target.value),placeholder:"اختياري"})),
   h(le,{label:"ملاحظات طبية تانية"},h("textarea",{className:"inp",rows:2,value:mn,onChange:o=>sMn(o.target.value),placeholder:"أي حاجة مهمة تتعرف عن حالته"})),
-  h("button",{className:"btn btn-primary btn-block",disabled:!ok,style:{opacity:ok?1:.5},onClick:()=>e({name:a.trim(),phone:l.trim(),age:String(ag).trim(),prevTreatment:pt.trim(),medical:mh,medications:md.trim(),medicalNotes:mn.trim()})},h(na,{size:18})," ",ed?"حفظ التعديل":"حفظ العيان"))}
+  h("button",{className:"btn btn-primary btn-block",disabled:!ok,style:{opacity:ok?1:.5},onClick:()=>e({name:a.trim(),phone:CxPhone(l).text,age:String(ag).trim(),prevTreatment:pt.trim(),medical:mh,medications:md.trim(),medicalNotes:mn.trim()})},h(na,{size:18})," ",ed?"حفظ التعديل":"حفظ العيان"))}
 function PInfo({p,onEdit}){
  const h=E.createElement,mh=p.medical||[],has=mh.length>0||p.medicalNotes||p.medications;
  const row=(lb,v)=>v?h("div",{className:"mb-2"},h("p",{className:"text-sm muted font-semibold"},lb),h("p",{style:{whiteSpace:"pre-wrap"}},v)):null;
@@ -1949,12 +1959,12 @@ function CxReviewRow(props){
  var h=E.createElement,p=props.p,d=props.data;
  var a1=E.useState(p.name||""),nm=a1[0],setNm=a1[1],a2=E.useState(p.phone||""),ph=a2[0],setPh=a2[1];
  var billed=sa(d.cases.filter(function(x){return x.patientId===p.id}),"price"),paid=sa(d.payments.filter(function(x){return x.patientId===p.id}),"amount");
- var save=function(){props.setData(function(k){return Object.assign({},k,{patients:k.patients.map(function(x){return x.id===p.id?Object.assign({},x,{name:nm.trim()||x.name,phone:ph.trim(),reviewed:true}):x})})})};
+ var save=function(){props.setData(function(k){return Object.assign({},k,{patients:k.patients.map(function(x){return x.id===p.id?Object.assign({},x,{name:nm.trim()||x.name,phone:CxPhone(ph).text,reviewed:true}):x})})})};
  return h("div",{className:"card",style:{padding:12}},
   h("p",{className:"text-sm muted",style:{marginBottom:6}},String(p.prevTreatment||"").replace("من دفتر الورق: ","")+(p.nbDate?" · تواريخ: "+p.nbDate:"")+" · علاج "+J(billed)+" / مدفوع "+J(paid)),
   h("div",{className:"grid grid-cols-2 gap-2"},
    h("input",{className:"inp",value:nm,onChange:function(ev){setNm(ev.target.value)},placeholder:"الاسم"}),
-   h("input",{className:"inp",value:ph,onChange:function(ev){setPh(ev.target.value)},placeholder:"التليفون",inputMode:"tel",dir:"ltr"})),
+   h("input",{className:"inp",value:ph,onChange:function(ev){setPh(ev.target.value)},placeholder:"التليفون",inputMode:"tel",dir:"ltr",style:CxPhone(ph).ok?undefined:{borderColor:"#C0392B",color:"#C0392B"}})),
   h("div",{className:"flex gap-2",style:{marginTop:8}},
    h("button",{className:"btn btn-primary",style:{flex:1,padding:"8px 10px"},onClick:save},"✓ اتراجع"),
    h("button",{className:"btn btn-soft",style:{padding:"8px 14px"},onClick:function(){props.setData(function(k){return Object.assign({},k,{patients:k.patients.map(function(x){return x.id===p.id?Object.assign({},x,{reviewed:true}):x})})})}},"سيبه")));
