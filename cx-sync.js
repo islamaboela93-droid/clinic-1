@@ -163,6 +163,7 @@ function start(){
  ready=false;srv={};guardN=0;set("busy","بيتزامن...");
  unsub=fs.onSnapshot(fs.collection(db,"records"),function(snap){
   var ops=[];
+  if(!snap.metadata.fromCache)st.last=new Date().toLocaleTimeString("ar-EG",{hour:"2-digit",minute:"2-digit"});
   snap.docChanges().forEach(function(c){
    if(c.type==="removed"){delete srv[c.doc.id];return}
    try{srv[c.doc.id]=c.doc.data().del?2:1}catch(e){}
