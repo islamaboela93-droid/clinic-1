@@ -156,11 +156,26 @@ function startFiles(){
   runFq().then(function(){if(f){fready=true;scheduleScan(true)}})
  },function(err){set("err",emsg(err))})}
 function stopFiles(){if(unsubF){try{unsubF()}catch(e){}unsubF=null}fready=false}
-function stop(){if(unsub){try{unsub()}catch(e){}unsub=null}ready=false;stopFiles()}
+function stop(){if(unsub){try{unsub()}catch(e){}unsub=null}ready=false;stopEarly();stopFiles()}
+/* لو رد السيرفر اتأخر: السجلات الجديدة بس (id جديد عشوائي، مش موجودة على السيرفر ولا في الأساس) بتترفع بعد 15 ثانية. التعديل والحذف بيستنوا الرد زي ما هم */
+var earlyT=null,earlyIn={};
+function stopEarly(){if(earlyT){clearInterval(earlyT);earlyT=null}}
+function earlyPush(){
+ if(ready||!user||!db||!fs||!api||!api.get){return}
+ if(Object.keys(base).length<20)return;
+ var d;try{d=diff(api.get(),base)}catch(e){return}
+ var sets=d.sets.filter(function(o){return o.doc!=="__meta"&&base[o.doc]===undefined&&srv[o.doc]===undefined&&!earlyIn[o.doc]});
+ if(!sets.length)return;
+ var ts=Date.now(),b=fs.writeBatch(db);
+ sets.forEach(function(o){earlyIn[o.doc]=1;b.set(fs.doc(db,"records",o.doc),{k:o.k,id:o.id,d:o.d,del:false,ts:ts})});
+ b.commit().then(function(){
+  sets.forEach(function(o){delete earlyIn[o.doc];if(base[o.doc]===undefined)base[o.doc]=d.nb[o.doc]});saveBase();
+  if(!ready&&st.s!=="err")set("busy","اترفع "+sets.length+" جديد، مستني رد السيرفر لباقي التعديلات...")
+ }).catch(function(){sets.forEach(function(o){delete earlyIn[o.doc]})})}
 function start(){
  if(!user||!api||!db||unsub)return;
  try{if(localStorage.getItem(UK)!==user.uid){base={};saveBase();localStorage.setItem(UK,user.uid)}}catch(e){}
- ready=false;srv={};guardN=0;set("busy","بيتزامن...");
+ ready=false;srv={};guardN=0;set("busy","بيتزامن...");stopEarly();earlyT=setInterval(earlyPush,window.__cxEarlyMs||15000);
  unsub=fs.onSnapshot(fs.collection(db,"records"),function(snap){
   var ops=[];
   if(!snap.metadata.fromCache)st.last=new Date().toLocaleTimeString("ar-EG",{hour:"2-digit",minute:"2-digit"});
@@ -178,7 +193,7 @@ function start(){
   if(!ready){
    /* ماننتظرش رد من الكاش المحلي: لازم أول رد حقيقي من السيرفر قبل أي رفع */
    if(snap.metadata.fromCache)return;
-   ready=true;
+   ready=true;stopEarly();
    var cur0=api.get();doPush(cur0,{noDel:true});
    setTimeout(function(){doPush(api.get())},4000)}
   else if(!snap.metadata.hasPendingWrites&&st.s!=="err")set("ok")
@@ -230,7 +245,7 @@ async function boot(){
  try{
   var m=await Promise.all([import(FB+"firebase-app.js"),import(FB+"firebase-auth.js"),import(FB+"firebase-firestore.js")]);
   var app=m[0].initializeApp(cfg);AU=m[1];fs=m[2];auth=AU.getAuth(app);
-  try{db=fs.initializeFirestore(app,{localCache:fs.persistentLocalCache({tabManager:fs.persistentMultipleTabManager()})})}catch(e){db=fs.getFirestore(app)}
+  try{db=fs.initializeFirestore(app,{experimentalAutoDetectLongPolling:true,localCache:fs.persistentLocalCache({tabManager:fs.persistentMultipleTabManager()})})}catch(e){db=fs.getFirestore(app)}
   booted=true;
   AU.onAuthStateChanged(auth,function(u){user=u;if(u){st.email=u.email||"";set("busy","بيتزامن...");start()}else{st.email="";stop();set("login")}})
  }catch(e){set("err","مقدرتش أحمّل المزامنة (تأكد من النت).")}
@@ -254,7 +269,7 @@ window.CxSync={
   try{await AU.signInWithEmailAndPassword(auth,String(email||"").trim(),pw)}catch(e){throw new Error(emsg(e))}},
  logout:function(){if(AU&&auth)AU.signOut(auth)},
  _core:{diff:diff,applyRemote:applyRemote,hash:hash,KEYS:KEYS},
- _t:{srv:function(){return srv},start:start,doPush:doPush,env:function(F,D,U){fs=F;db=D;user=U},setReady:function(v){fready=v},procMeta:procMeta,scan:scan,iGet:iGet,iPut:iPut,iDel:iDel,iKeys:iKeys,fb:function(){return fb},setShrink:function(f){shrinkImpl=f},startFiles:startFiles,stopFiles:stopFiles,flushQ:function(){return runFq()}}
+ _t:{earlyPush:earlyPush,srv:function(){return srv},start:start,doPush:doPush,env:function(F,D,U){fs=F;db=D;user=U},setReady:function(v){fready=v},procMeta:procMeta,scan:scan,iGet:iGet,iPut:iPut,iDel:iDel,iKeys:iKeys,fb:function(){return fb},setShrink:function(f){shrinkImpl=f},startFiles:startFiles,stopFiles:stopFiles,flushQ:function(){return runFq()}}
 };
 if(window.__cxApi){api=window.__cxApi}
 boot();
