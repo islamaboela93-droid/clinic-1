@@ -158,20 +158,29 @@ function startFiles(){
 function stopFiles(){if(unsubF){try{unsubF()}catch(e){}unsubF=null}fready=false}
 function stop(){if(unsub){try{unsub()}catch(e){}unsub=null}ready=false;stopEarly();stopFiles()}
 /* لو رد السيرفر اتأخر: السجلات الجديدة بس (id جديد عشوائي، مش موجودة على السيرفر ولا في الأساس) بتترفع بعد 15 ثانية. التعديل والحذف بيستنوا الرد زي ما هم */
-var earlyT=null,earlyIn={};
+var earlyT=null,earlyIn={},earlySkip={};
 function stopEarly(){if(earlyT){clearInterval(earlyT);earlyT=null}}
+/* كتابة "إنشاء فقط": ترانزاكشن بيقرا المستند من السيرفر، ولو موجود بأي شكل (حتى علامة حذف) مابيكتبش. أوفلاين بيفشل ويتعاد بعد 15 ثانية، مفيش طابور كتابة بيتنفذ بعدين من غير شرط */
 function earlyPush(){
- if(ready||!user||!db||!fs||!api||!api.get){return}
+ if(ready||!user||!db||!fs||!api||!api.get||!fs.runTransaction){return}
  if(Object.keys(base).length<20)return;
  var d;try{d=diff(api.get(),base)}catch(e){return}
- var sets=d.sets.filter(function(o){return o.doc!=="__meta"&&base[o.doc]===undefined&&srv[o.doc]===undefined&&!earlyIn[o.doc]});
+ var sets=d.sets.filter(function(o){return o.doc!=="__meta"&&base[o.doc]===undefined&&srv[o.doc]===undefined&&!earlyIn[o.doc]&&!earlySkip[o.doc]});
  if(!sets.length)return;
- var ts=Date.now(),b=fs.writeBatch(db);
- sets.forEach(function(o){earlyIn[o.doc]=1;b.set(fs.doc(db,"records",o.doc),{k:o.k,id:o.id,d:o.d,del:false,ts:ts})});
- b.commit().then(function(){
-  sets.forEach(function(o){delete earlyIn[o.doc];if(base[o.doc]===undefined)base[o.doc]=d.nb[o.doc]});saveBase();
-  if(!ready&&st.s!=="err")set("busy","اترفع "+sets.length+" جديد، مستني رد السيرفر لباقي التعديلات...")
- }).catch(function(){sets.forEach(function(o){delete earlyIn[o.doc]})})}
+ var ts=Date.now(),made=0,left=sets.length;
+ sets.forEach(function(o){
+  earlyIn[o.doc]=1;
+  fs.runTransaction(db,function(tx){
+   var r=fs.doc(db,"records",o.doc);
+   return tx.get(r).then(function(sn){
+    if(sn.exists())return"exists";
+    tx.set(r,{k:o.k,id:o.id,d:o.d,del:false,ts:ts});return"created"})
+  }).then(function(res){
+   delete earlyIn[o.doc];
+   if(res==="created"){made++;if(base[o.doc]===undefined){base[o.doc]=d.nb[o.doc];saveBase()}}
+   else earlySkip[o.doc]=1;
+  }).catch(function(){delete earlyIn[o.doc]}).then(function(){
+   left--;if(left===0&&made>0&&!ready&&st.s!=="err")set("busy","اترفع "+made+" جديد، مستني رد السيرفر لباقي التعديلات...")})})}
 function start(){
  if(!user||!api||!db||unsub)return;
  try{if(localStorage.getItem(UK)!==user.uid){base={};saveBase();localStorage.setItem(UK,user.uid)}}catch(e){}
