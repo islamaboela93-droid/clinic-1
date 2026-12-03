@@ -203,8 +203,9 @@ function doPush(data,opt){
  var sl=srvLive();
  if(sl>=20&&cntRecs(data)<sl*0.7){
   console.warn("sync: local copy much smaller than server, upload skipped");
-  if(guardN++<3){clearTimeout(retryT);retryT=setTimeout(function(){doPush(api&&api.get?api.get():pend)},5000)}
-  set("ok");return}
+  if(guardN++<24){clearTimeout(retryT);retryT=setTimeout(function(){doPush(api&&api.get?api.get():pend)},5000);set("busy","مستني اكتمال التحميل من السيرفر قبل الرفع...")}
+  else set("err","النسخة على الجهاز ده أقل بكتير من السيرفر، فمش هترفع. افتح التطبيق من الرابط الأصلي واستنى التحميل.");
+  return}
  if(!d.sets.length&&!d.dels.length){st.last=new Date().toLocaleTimeString("ar-EG",{hour:"2-digit",minute:"2-digit"});set("ok");return}
  var ts=Date.now(),ops=d.sets.map(function(o){return{doc:o.doc,v:{k:o.k,id:o.id,d:o.d,del:false,ts:ts}}}).concat(d.dels.map(function(o){return{doc:o.doc,v:{k:o.k,id:o.id,d:"",del:true,ts:ts}}}));
  var old={};ops.forEach(function(o){old[o.doc]=base[o.doc]});
@@ -219,7 +220,7 @@ function doPush(data,opt){
   /* مفيش مسح للأساس: التعديلات فاضلة معلّمة ومحاولة تانية بعد 10 ثواني */
   set("err",emsg(err));clearTimeout(retryT);retryT=setTimeout(function(){doPush(api&&api.get?api.get():pend)},10000)})}
 function markDirty(data){try{var d=diff(data,base),n=Date.now(),c=false;d.sets.concat(d.dels).forEach(function(o){if(!dirtyAt[o.doc]){dirtyAt[o.doc]=n;c=true}});if(c)saveDirty();return d.sets.length+d.dels.length}catch(e){return 0}}
-function push(data){pend=data;if(!ready)return;if(markDirty(data)>0&&st.s!=="err")set("busy","في انتظار الرفع...");clearTimeout(timer);timer=setTimeout(function(){doPush(pend)},1500)}
+function push(data){pend=data;if(!ready){if(user&&st.s==="ok")set("busy","مستني رد السيرفر قبل الرفع...");return}if(markDirty(data)>0&&st.s!=="err")set("busy","في انتظار الرفع...");clearTimeout(timer);timer=setTimeout(function(){doPush(pend)},1500)}
 function flush(){if(!ready)return;clearTimeout(timer);doPush(api&&api.get?api.get():pend);scheduleScan(true)}
 async function boot(){
  if(booted||booting)return;var cfg=window.CX_FB;
