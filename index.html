@@ -2,7 +2,7 @@
 <html lang="ar" dir="rtl">
 <head>
 <meta charset="utf-8">
-<meta name="cx-build" content="2026-12-05-c26-ai-photo">
+<meta name="cx-build" content="2026-12-05-c27-booking">
 <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
 <meta name="theme-color" content="#10303A">
 <title>برنامج العيادة</title>
@@ -2268,13 +2268,15 @@ function CxHomeHero(props){
   stat("patients","👥","عدد العيانين",String((data.patients||[]).length),null,"#4C6FBF")];
  if(owner)stats.push(stat("exp","🧾","مصروف النهارده",J(exp)+" ج",null,"#B9700F"));
  var btns=[["new","➕","عيان جديد","patients","patient",true],["appt","📅","موعد جديد","appts","appt",true],["patients","👥","العيانين","patients",null],["appts","🗓","المواعيد","appts",null],["lab","🧪","المعمل","lab",null],["implants","🦷","الزرعات","implants",null],["stock","📦","المخزون","stock",null],["expenses","🧾","المصروفات","expenses",null]];
+ var CxBk=window.CxBook,bkN=(data.bookReqs||[]).filter(function(x){return x.status==="pending"}).length,tmN=CxLive(data).filter(function(x){return x.date===(function(){var d=new Date();d.setDate(d.getDate()+1);return d.getFullYear()+"-"+("0"+(d.getMonth()+1)).slice(-2)+"-"+("0"+d.getDate()).slice(-2)})()&&!x.done}).length;
+ btns.push(["bookreq","📥","طلبات حجز"+(bkN?" ("+bkN+")":""),null,null,false,function(){CxBk&&CxBk.open("requests")}],["remind","🔔","تذكيرات بكرة"+(tmN?" ("+tmN+")":""),null,null,false,function(){CxBk&&CxBk.open("reminders")}]);
  return h("div",{"data-cx":"home-hero",className:"flex flex-col gap-3"},
   h("div",{style:{background:"linear-gradient(135deg,#10303A,#0F8B8D)",color:"#fff",borderRadius:20,padding:"18px 18px"}},
    h("div",{style:{fontSize:13,opacity:.85}},ds),
    h("div",{"data-cx":"hero-greet",style:{fontSize:22,fontWeight:800,marginTop:4}},greet+" يا دكتور 👋"),
    h("div",{style:{fontSize:13,opacity:.85,marginTop:2}},data.clinicName||"")),
   h("div",{className:"grid grid-cols-2 gap-3","data-cx":"hero-stats"},stats),
-  h("div",{className:"grid grid-cols-2 gap-3","data-cx":"hero-btns"},btns.map(function(b){return h("button",{key:b[0],type:"button","data-cx":"hero-"+b[0],onClick:function(){props.act(b[3],b[4])},style:{display:"flex",alignItems:"center",justifyContent:"center",gap:8,padding:"18px 10px",borderRadius:16,border:b[5]?"none":"1.5px solid #D3E2E1",background:b[5]?"#0F8B8D":"#fff",color:b[5]?"#fff":"#10303A",fontFamily:"inherit",fontWeight:800,fontSize:16,cursor:"pointer",boxShadow:"0 4px 14px -8px rgba(16,48,58,.25)"}},h("span",{style:{fontSize:20}},b[1]),b[2])})));
+  h("div",{className:"grid grid-cols-2 gap-3","data-cx":"hero-btns"},btns.map(function(b){return h("button",{key:b[0],type:"button","data-cx":"hero-"+b[0],onClick:function(){b[6]?b[6]():props.act(b[3],b[4])},style:{display:"flex",alignItems:"center",justifyContent:"center",gap:8,padding:"18px 10px",borderRadius:16,border:b[5]?"none":"1.5px solid #D3E2E1",background:b[5]?"#0F8B8D":"#fff",color:b[5]?"#fff":"#10303A",fontFamily:"inherit",fontWeight:800,fontSize:16,cursor:"pointer",boxShadow:"0 4px 14px -8px rgba(16,48,58,.25)"}},h("span",{style:{fontSize:20}},b[1]),b[2])})));
 }
 function En(){return E.createElement(E.Fragment,null,E.createElement(CxLockWrap,null,E.createElement(EnMain,null)),E.createElement(CxUpdateBar,null),E.createElement(CxSyncBadge,null))}
 
@@ -2433,6 +2435,7 @@ function CxSettings(props){
   sec("👤 وضع الجهاز"),h(CxRoleCard,{onChange:refresh}),
   sec("🧰 أدوات"),
   h("div",{className:"flex flex-col gap-2"},
+   h("button",{className:"btn btn-soft btn-block","data-cx":"open-booking",onClick:function(){window.CxBook&&window.CxBook.open("settings")}},"📅 إعدادات الحجز ورابط الصفحة"),
    h("button",{className:"btn btn-soft btn-block",onClick:function(){props.open("review")}},"🧾 مراجعة بيانات دفتر الورق"+(unc>0?" ("+unc+")":"")),
    h("button",{className:"btn btn-soft btn-block",onClick:function(){props.open("export")}},"📤 تصدير Excel / CSV"),
    h("button",{className:"btn btn-soft btn-block",onClick:function(){props.open("backup")}},"💾 النسخة الاحتياطية"),
@@ -2899,5 +2902,6 @@ lucide-react/dist/esm/lucide-react.js:
 </script>
 <script src="cx-ai-config.js"></script>
 <script src="cx-ai.js?v=8"></script>
+<script src="cx-book.js?v=1"></script>
 </body>
 </html>
