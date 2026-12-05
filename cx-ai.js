@@ -786,8 +786,9 @@
     c.appendChild(pr);
     if (!p) {
       var sel = $("select", "cxai-select");
-      var o0 = $("option", null, "اختار العيان"); o0.value = ""; sel.appendChild(o0);
-      (data.patients || []).slice(0, 400).forEach(function (x) { var o = $("option", null, x.name); o.value = x.id; sel.appendChild(o); });
+      var o0 = $("option", null, (a.cands && a.cands.length) ? ("فيه " + a.cands.length + " أسماء مطابقة، اختار العيان") : "اختار العيان"); o0.value = ""; sel.appendChild(o0);
+      (a.cands || []).forEach(function (id) { var cp = patById(data, id); if (!cp) return; var o = $("option", null, patLabel(data, cp)); o.value = cp.id; sel.appendChild(o); });
+      (data.patients || []).filter(function (x) { return (a.cands || []).indexOf(x.id) < 0; }).slice(0, 400).forEach(function (x) { var o = $("option", null, x.name); o.value = x.id; sel.appendChild(o); });
       sel.onchange = function () { a.patientId = sel.value; a.note = ""; renderAssistant(); };
       sel.style.marginTop = "8px";
       c.appendChild(sel);
@@ -959,7 +960,7 @@
     out.sort(function (a, b) { return b.s - a.s || String(a.p.name).length - String(b.p.name).length; });
     if (out.length) {
       var top = out[0].s;
-      out = out.filter(function (x) { return x.s >= top * 0.75; });
+      out = out.filter(function (x) { return x.s >= top * 0.9; });
     }
     return out.map(function (x) { return x.p; });
   }
@@ -1090,11 +1091,13 @@
       openPatient(act.hits[0].id);
       return;
     }
+    var amb = act.hits.length > 1 && normName(act.hits[0].name) !== normName(act.hits[1].name);
     var item = {
       who: "ai", text: "", action: {
         type: act.type,
-        patientId: act.patient ? act.patient.id : "",
-        name: act.patient ? act.patient.name : "",
+        patientId: (act.patient && !amb) ? act.patient.id : "",
+        cands: amb ? act.hits.slice(0, 6).map(function (x) { return x.id; }) : [],
+        name: (act.patient && !amb) ? act.patient.name : "",
         amount: act.type === "pay" ? (act.amount || 0) : 0,
         date: act.date || (act.type === "appt" ? shift(1) : today()),
         time: act.time || "17:00",
