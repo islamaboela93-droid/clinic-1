@@ -72,7 +72,7 @@ function clampInt(v,lo,hi,def){var n=parseInt(v,10);return isNaN(n)?def:Math.max
 function okTime(v,def){return /^([01]\d|2[0-3]):[0-5]\d$/.test(v||"")?v:def}
 var days=(q.get("d")||"6,1,3,4").split(",").map(function(x){return parseInt(x,10)}).filter(function(x){return x>=0&&x<=6});
 if(!days.length)days=[6,1,3,4];
-var FROM=okTime(q.get("f"),"17:00"),TO=okTime(q.get("t"),"22:00");
+var FROM=okTime(q.get("f"),"19:00"),TO=okTime(q.get("t"),"23:00");
 var SLOT=clampInt(q.get("s"),10,120,30),HOR=clampInt(q.get("h"),1,60,14);
 function mins(t){var p=t.split(":");return +p[0]*60+ +p[1]}
 function pad(n){return(n<10?"0":"")+n}
