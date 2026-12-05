@@ -2,7 +2,7 @@
 <html lang="ar" dir="rtl">
 <head>
 <meta charset="utf-8">
-<meta name="cx-build" content="2026-12-05-c27b-booking-dedupe">
+<meta name="cx-build" content="2026-12-05-c28-implants">
 <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
 <meta name="theme-color" content="#10303A">
 <title>برنامج العيادة</title>
@@ -486,16 +486,29 @@ function CxBrandBox(value,onSet,tag,mt){
   h("input",{className:"inp",type:"text",autoComplete:"off",value:value||"",placeholder:"الماركة (اكتب أي ماركة أو اختار)","data-cx":tag,onChange:function(ev){onSet(ev.target.value)}}),
   h("div",{className:"flex flex-wrap gap-2","data-cx":tag+"-sugg",style:{marginTop:6}},list.map(function(b){return h("button",{key:b,type:"button",className:"chip"+((value||"")===b?" on":""),style:{padding:"4px 10px",fontSize:13},onClick:function(){onSet(b)}},b)})));
 }
+var CX_IMPL_STAGES=[["placed","زرع"],["heal","التئام"],["expose","مكشوف"],["crown","تاج"],["done","مكتمل"]];
+function CxImplStageName(s){for(var i=0;i<CX_IMPL_STAGES.length;i++){if(CX_IMPL_STAGES[i][0]===s)return CX_IMPL_STAGES[i][1]}return "زرع"}
+function CxImplStageChip(s){
+ var c=s==="done"?"#DDF1E5":s==="crown"?"#E7EEFB":s==="expose"?"#FCEFD9":s==="heal"?"#EAF0F0":"#DDEEEC";
+ var t=s==="done"?"#23724A":s==="crown"?"#2B4C8C":s==="expose"?"#9A5A06":"#0B6B6D";
+ return E.createElement("span",{className:"pill",style:{background:c,color:t}},CxImplStageName(s));
+}
+function CxImplStageSel(v,onCh,tag){
+ return E.createElement("select",{className:"inp","data-cx":tag||"impl-stage",value:v||"placed",style:{marginTop:6},onChange:function(ev){onCh(ev.target.value)}},CX_IMPL_STAGES.map(function(x){return E.createElement("option",{key:x[0],value:x[0]},x[1])}));
+}
+function CxImplSetStage(data,pid,iid,v){
+ return Object.assign({},data,{patients:(data.patients||[]).map(function(x){return x.id===pid?Object.assign({},x,{implants:(x.implants||[]).map(function(y){return y.id===iid?Object.assign({},y,{stage:v}):y})}):x})});
+}
 function CxImplants(props){
  var h=E.createElement,p=props.p,d=props.data,imps=(p.implants||[]).slice().sort(function(a,b){return String(b.date||"").localeCompare(String(a.date||""))});
  var r0=E.useState(false),open=r0[0],sOpen=r0[1],r1=E.useState(false),add=r1[0],sAdd=r1[1],r2=E.useState(null),pr=r2[0],sPr=r2[1];
- var blank={tooth:"",date:Ba(),brand:"",size:"",lot:"",note:""};
+ var blank={tooth:"",date:Ba(),brand:"",size:"",lot:"",note:"",stage:"placed"};
  var r3=E.useState(blank),f=r3[0],sF=r3[1];
  var set=function(k,v){sF(function(o){var n=Object.assign({},o);n[k]=v;return n})};
  var teeth=[18,17,16,15,14,13,12,11,21,22,23,24,25,26,27,28,48,47,46,45,44,43,42,41,31,32,33,34,35,36,37,38];
  var save=function(){
   if(!f.tooth&&!f.brand)return;
-  var it={id:Ol(),date:f.date||Ba(),tooth:f.tooth?+f.tooth:null,brand:f.brand.trim(),size:f.size.trim(),lot:f.lot.trim(),note:f.note.trim()};
+  var it={id:Ol(),date:f.date||Ba(),tooth:f.tooth?+f.tooth:null,brand:f.brand.trim(),size:f.size.trim(),lot:f.lot.trim(),note:f.note.trim(),stage:f.stage||"placed"};
   props.setData(function(k){return Object.assign({},k,{patients:k.patients.map(function(x){return x.id===p.id?Object.assign({},x,{implants:(x.implants||[]).concat([it])}):x})})});
   sF(blank);sAdd(false)};
  var del=function(id){if(!window.confirm("مسح الزرعة دي من السجل؟"))return;props.setData(function(k){return Object.assign({},k,{patients:k.patients.map(function(x){return x.id===p.id?Object.assign({},x,{implants:(x.implants||[]).filter(function(y){return y.id!==id})}):x})})})};
@@ -506,6 +519,7 @@ function CxImplants(props){
    imps.length===0&&!add&&h("p",{className:"text-sm muted"},"مفيش زرعات متسجلة للمريض ده."),
    imps.map(function(i){return h("div",{key:i.id,"data-cx":"implant-row",style:{borderTop:"1px solid #EDF3F2",padding:"8px 0"}},
     h("div",{className:"flex items-center justify-between"},h("b",null,(i.tooth?CxTL(i.tooth):"—")+" · "+(i.brand||"من غير ماركة")),h("span",{className:"text-sm muted"},CxFmtD(i.date))),
+    h("div",{className:"flex items-center gap-2",style:{marginTop:4}},CxImplStageChip(i.stage),h("select",{className:"chip","data-cx":"implant-stage-sel",value:i.stage||"placed",style:{padding:"2px 6px"},onChange:function(ev){var v=ev.target.value;props.setData(function(k){return CxImplSetStage(k,p.id,i.id,v)})}},CX_IMPL_STAGES.map(function(x){return h("option",{key:x[0],value:x[0]},x[1])}))),
     h("p",{className:"text-sm muted"},[i.size&&"المقاس: "+i.size,i.lot&&"رقم الدفعة/المرجع: "+i.lot,i.note].filter(Boolean).join(" — ")),
     h("div",{className:"flex gap-2",style:{marginTop:6}},h("button",{type:"button",className:"chip","data-cx":"implant-print",onClick:function(){sPr(i)}},"🖨 كارت الزرعة"),owner&&h("button",{type:"button",className:"chip",style:{color:"#B3362E"},onClick:function(){del(i.id)}},"مسح")))}),
    !add&&h("button",{type:"button",className:"btn btn-soft btn-block","data-cx":"implant-add",style:{marginTop:8},onClick:function(){sAdd(true)}},"＋ زرعة جديدة"),
@@ -513,6 +527,7 @@ function CxImplants(props){
     h("select",{className:"inp",value:f.tooth,"data-cx":"implant-tooth",onChange:function(ev){set("tooth",ev.target.value)}},h("option",{value:""},"السن"),teeth.map(function(t){return h("option",{key:t,value:t},CxTL(t))})),
     h("input",{className:"inp",type:"date",value:f.date,"data-cx":"implant-date",style:{marginTop:6},onChange:function(ev){set("date",ev.target.value)}}),
     CxBrandBox(f.brand,function(v){set("brand",v)},"implant-brand",6),
+    h("select",{className:"inp","data-cx":"implant-stage",value:f.stage||"placed",style:{marginTop:6},onChange:function(ev){set("stage",ev.target.value)}},CX_IMPL_STAGES.map(function(x){return h("option",{key:x[0],value:x[0]},x[1])})),
     h("input",{className:"inp",value:f.size,placeholder:"المقاس (قطر × طول) مثلاً 4.1 × 10","data-cx":"implant-size",style:{marginTop:6},onChange:function(ev){set("size",ev.target.value)}}),
     h("input",{className:"inp",value:f.lot,placeholder:"رقم الدفعة / المرجع (lot)","data-cx":"implant-lot",style:{marginTop:6},onChange:function(ev){set("lot",ev.target.value)}}),
     h("input",{className:"inp",value:f.note,placeholder:"ملاحظات (اختياري)",style:{marginTop:6},onChange:function(ev){set("note",ev.target.value)}}),
@@ -521,7 +536,7 @@ function CxImplants(props){
    CxPrintHead(d.clinicName),
    h("h3",{style:{fontSize:20,fontWeight:800,textAlign:"center",margin:"4px 0 14px"}},"كارت الزرعة"),
    h("table",{style:{width:"100%",borderCollapse:"collapse",fontSize:16}},h("tbody",null,
-    [["المريض",p.name],["تاريخ الزرع",CxFmtD(pr.date)],["السن",pr.tooth?CxTL(pr.tooth):"—"],["الماركة",pr.brand||"—"],["المقاس",pr.size||"—"],["رقم الدفعة / المرجع",pr.lot||"—"]].concat(pr.note?[["ملاحظات",pr.note]]:[]).map(function(r){return h("tr",{key:r[0]},h("td",{style:{border:"1px solid #ccc",padding:"8px 10px",background:"#F4F9F8",width:"35%",fontWeight:700}},r[0]),h("td",{style:{border:"1px solid #ccc",padding:"8px 10px"}},r[1]))}))),
+    [["المريض",p.name],["تاريخ الزرع",CxFmtD(pr.date)],["السن",pr.tooth?CxTL(pr.tooth):"—"],["المرحلة",CxImplStageName(pr.stage)],["الماركة",pr.brand||"—"],["المقاس",pr.size||"—"],["رقم الدفعة / المرجع",pr.lot||"—"]].concat(pr.note?[["ملاحظات",pr.note]]:[]).map(function(r){return h("tr",{key:r[0]},h("td",{style:{border:"1px solid #ccc",padding:"8px 10px",background:"#F4F9F8",width:"35%",fontWeight:700}},r[0]),h("td",{style:{border:"1px solid #ccc",padding:"8px 10px"}},r[1]))}))),
    h("p",{style:{fontSize:15,marginTop:16,lineHeight:2}},"مواعيد المتابعة المقترحة: بعد 3 شهور ("+CxFmtD(CxAddM(pr.date,3))+")، بعد 6 شهور ("+CxFmtD(CxAddM(pr.date,6))+")، بعد سنة ("+CxFmtD(CxAddM(pr.date,12))+")."),
    h("div",{style:{marginTop:40,textAlign:"left",fontSize:15}},"توقيع الطبيب: ____________________")));
 }
@@ -539,7 +554,7 @@ function CxRecallItems(d,today){
    var best=null;[3,6,12,24,36].forEach(function(m){var due=CxAddM(i.date,m);if(due<=CxAdd(today,14))best={m:m,due:due}});
    if(!best)return;
    if(last&&last>=CxAdd(best.due,-14))return;
-   var key=i.date+"|"+best.m;if(sent[key])return;
+   var key=i.date+"|"+best.m+"|"+(i.tooth||0);if(sent[key])return;
    out.push({p:p,date:i.date,tooth:i.tooth,m:best.m,due:best.due,late:CxDaysAgo(best.due),key:key})});
  });
  return out.sort(function(a,b){return b.late-a.late});
@@ -614,7 +629,7 @@ function CxImplantSheet(props){
   CxPrintHead(props.clinic),
   h("h3",{style:{fontSize:20,fontWeight:800,textAlign:"center",margin:"4px 0 14px"}},"كارت الزرعة"),
   h("table",{style:{width:"100%",borderCollapse:"collapse",fontSize:16}},h("tbody",null,
-   [["المريض",p.name],["تاريخ الزرع",CxFmtD(pr.date)],["السن",pr.tooth?CxTL(pr.tooth):"—"],["الماركة",pr.brand||"—"],["المقاس",pr.size||"—"],["رقم الدفعة / المرجع",pr.lot||"—"]].concat(pr.note?[["ملاحظات",pr.note]]:[]).map(function(r){return h("tr",{key:r[0]},h("td",{style:{border:"1px solid #ccc",padding:"8px 10px",background:"#F4F9F8",width:"35%",fontWeight:700}},r[0]),h("td",{style:{border:"1px solid #ccc",padding:"8px 10px"}},r[1]))}))),
+   [["المريض",p.name],["تاريخ الزرع",CxFmtD(pr.date)],["السن",pr.tooth?CxTL(pr.tooth):"—"],["المرحلة",CxImplStageName(pr.stage)],["الماركة",pr.brand||"—"],["المقاس",pr.size||"—"],["رقم الدفعة / المرجع",pr.lot||"—"]].concat(pr.note?[["ملاحظات",pr.note]]:[]).map(function(r){return h("tr",{key:r[0]},h("td",{style:{border:"1px solid #ccc",padding:"8px 10px",background:"#F4F9F8",width:"35%",fontWeight:700}},r[0]),h("td",{style:{border:"1px solid #ccc",padding:"8px 10px"}},r[1]))}))),
   h("p",{style:{fontSize:15,marginTop:16,lineHeight:2}},"مواعيد المتابعة المقترحة: بعد 3 شهور ("+CxFmtD(CxAddM(pr.date,3))+")، بعد 6 شهور ("+CxFmtD(CxAddM(pr.date,6))+")، بعد سنة ("+CxFmtD(CxAddM(pr.date,12))+")."),
   h("div",{style:{marginTop:40,textAlign:"left",fontSize:15}},"توقيع الطبيب: ____________________"));
 }
@@ -631,7 +646,7 @@ function CxImplantsPage(props){
  var setF=function(k,v){sForm(function(o){var n=Object.assign({},o);n[k]=v;return n})};
  var save=function(){
   if(!form||!form.pid||(!form.tooth&&!form.brand))return;
-  var it={id:Ol(),date:form.date||Ba(),tooth:form.tooth?+form.tooth:null,brand:(form.brand||"").trim(),size:(form.size||"").trim(),lot:(form.lot||"").trim(),note:(form.note||"").trim()};
+  var it={id:Ol(),date:form.date||Ba(),tooth:form.tooth?+form.tooth:null,brand:(form.brand||"").trim(),size:(form.size||"").trim(),lot:(form.lot||"").trim(),note:(form.note||"").trim(),stage:form.stage||"placed"};
   props.setData(function(k){return Object.assign({},k,{patients:k.patients.map(function(x){return x.id===form.pid?Object.assign({},x,{implants:(x.implants||[]).concat([it])}):x})})});
   sForm(null);sPq("")};
  var del=function(r){if(!window.confirm("مسح الزرعة دي من السجل؟"))return;props.setData(function(k){return Object.assign({},k,{patients:k.patients.map(function(x){return x.id===r.p.id?Object.assign({},x,{implants:(x.implants||[]).filter(function(y){return y.id!==r.i.id})}):x})})})};
@@ -643,7 +658,7 @@ function CxImplantsPage(props){
   h("div",{className:"flex gap-2"},chip("log","📋 السجل"),chip("recall","🔁 المتابعة"+(rec.length?" ("+rec.length+")":""))),
   tab==="recall"&&h(CxRecallList,{data:d,setData:props.setData}),
   tab==="log"&&h("div",{className:"flex flex-col gap-3"},
-   !form&&h("button",{type:"button",className:"btn btn-primary btn-block","data-cx":"impl-new",onClick:function(){sForm({pid:"",tooth:"",date:Ba(),brand:"",size:"",lot:"",note:""})}},"＋ زرعة جديدة"),
+   !form&&h("button",{type:"button",className:"btn btn-primary btn-block","data-cx":"impl-new",onClick:function(){sForm({pid:"",tooth:"",date:Ba(),brand:"",size:"",lot:"",note:"",stage:"placed"})}},"＋ زرعة جديدة"),
    form&&h("div",{className:"card","data-cx":"impl-form",style:{padding:14}},
     !form.pid?h("div",null,h("p",{className:"font-bold",style:{marginBottom:6}},"اختار المريض"),h("input",{className:"inp","data-cx":"impl-pq",value:pq,placeholder:"ابحث بالاسم",onChange:function(ev){sPq(ev.target.value)}}),
       h("div",{className:"flex flex-col gap-1",style:{marginTop:6}},pl.map(function(p){return h("button",{key:p.id,type:"button",className:"chip","data-cx":"impl-pick",style:{justifyContent:"flex-start"},onClick:function(){setF("pid",p.id)}},p.name)}))):
@@ -651,6 +666,7 @@ function CxImplantsPage(props){
       h("select",{className:"inp",value:form.tooth,"data-cx":"impl-tooth",onChange:function(ev){setF("tooth",ev.target.value)}},h("option",{value:""},"السن"),teeth.map(function(t){return h("option",{key:t,value:t},CxTL(t))})),
       h("input",{className:"inp",type:"date",value:form.date,"data-cx":"impl-date",style:{marginTop:6},onChange:function(ev){setF("date",ev.target.value)}}),
       CxBrandBox(form.brand,function(v){setF("brand",v)},"impl-brand",6),
+      h("select",{className:"inp","data-cx":"impl-stage",value:form.stage||"placed",style:{marginTop:6},onChange:function(ev){setF("stage",ev.target.value)}},CX_IMPL_STAGES.map(function(x){return h("option",{key:x[0],value:x[0]},x[1])})),
       h("input",{className:"inp",value:form.size,placeholder:"المقاس (قطر × طول)","data-cx":"impl-size",style:{marginTop:6},onChange:function(ev){setF("size",ev.target.value)}}),
       h("input",{className:"inp",value:form.lot,placeholder:"رقم الدفعة / المرجع (lot)","data-cx":"impl-lot",style:{marginTop:6},onChange:function(ev){setF("lot",ev.target.value)}}),
       h("input",{className:"inp",value:form.note,placeholder:"ملاحظات (اختياري)",style:{marginTop:6},onChange:function(ev){setF("note",ev.target.value)}}),
@@ -664,6 +680,7 @@ function CxImplantsPage(props){
      h("button",{type:"button","data-cx":"impl-open",onClick:function(){props.go("patients",r.p.id)},style:{background:"none",border:"none",padding:0,fontFamily:"inherit",fontWeight:800,color:"#0B6B6D",cursor:"pointer",fontSize:16}},r.p.name),
      h("span",{className:"text-sm muted"},CxFmtD(r.i.date))),
     h("p",{className:"text-sm",style:{marginTop:2}},(r.i.tooth?CxTL(r.i.tooth):"—")+" · "+(r.i.brand||"من غير ماركة")+(r.i.size?" · "+r.i.size:"")),
+    h("div",{className:"flex items-center gap-2",style:{marginTop:4}},CxImplStageChip(r.i.stage),h("span",{className:"text-sm muted"},"زرعة "+(((r.p.implants||[]).map(function(z){return z.id}).indexOf(r.i.id))+1)+" من "+((r.p.implants||[]).length)),h("select",{className:"chip","data-cx":"impl-stage-sel",value:r.i.stage||"placed",style:{padding:"2px 6px"},onChange:function(ev){var v=ev.target.value;props.setData(function(k){return CxImplSetStage(k,r.p.id,r.i.id,v)})}},CX_IMPL_STAGES.map(function(x){return h("option",{key:x[0],value:x[0]},x[1])}))),
     (r.i.lot||r.i.note)&&h("p",{className:"text-sm muted"},[r.i.lot&&"دفعة/مرجع: "+r.i.lot,r.i.note].filter(Boolean).join(" — ")),
     h("div",{className:"flex gap-2",style:{marginTop:6}},h("button",{type:"button",className:"chip","data-cx":"impl-print",onClick:function(){sPr(r)}},"🖨 كارت"),owner&&h("button",{type:"button",className:"chip",style:{color:"#B3362E"},onClick:function(){del(r)}},"مسح")))}),
    qq&&shown.length===0&&h("p",{className:"muted text-sm"},"مفيش نتايج."),
@@ -671,7 +688,7 @@ function CxImplantsPage(props){
     h("p",{className:"font-bold mb-2",style:{marginTop:6}},"زرعات من العلاجات (مش في السجل) — "+der.length),
     h("div",{className:"flex flex-col gap-2"},der.map(function(x,ix){return h("div",{key:x.p.id+x.date+ix,className:"card flex items-center justify-between gap-2",style:{padding:10}},
      h("span",{style:{minWidth:0,flex:1}},h("span",{className:"block font-bold"},x.p.name),h("span",{className:"block text-sm muted"},x.text+(x.tooth?" · "+CxTL(x.tooth):"")+" · "+CxFmtD(x.date))),
-     h("button",{type:"button",className:"chip","data-cx":"impl-reg",onClick:function(){sForm({pid:x.p.id,tooth:x.tooth?String(x.tooth):"",date:x.date,brand:"",size:"",lot:"",note:""});window.scrollTo&&window.scrollTo(0,0)}},"سجّلها"))})))),
+     h("button",{type:"button",className:"chip","data-cx":"impl-reg",onClick:function(){sForm({pid:x.p.id,tooth:x.tooth?String(x.tooth):"",date:x.date,brand:"",size:"",lot:"",note:"",stage:"placed"});window.scrollTo&&window.scrollTo(0,0)}},"سجّلها"))})))),
   pr&&h(CxImplantSheet,{p:pr.p,i:pr.i,clinic:d.clinicName,onClose:function(){sPr(null)}}));
 }
 function CxPlansFor(d,pid,keep){
@@ -2902,6 +2919,6 @@ lucide-react/dist/esm/lucide-react.js:
 </script>
 <script src="cx-ai-config.js"></script>
 <script src="cx-ai.js?v=8"></script>
-<script src="cx-book.js?v=2"></script>
+<script src="cx-book.js?v=1"></script>
 </body>
 </html>
