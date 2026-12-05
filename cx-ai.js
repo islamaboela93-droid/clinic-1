@@ -237,11 +237,22 @@
   function bump(p) { var u = usage(); if (p === "groq") u.groq++; else u.gemini++; saveUsage(u); return u; }
   function markDead(p) { var u = usage(); if (p === "groq") u.deadQ = true; else u.deadG = true; saveUsage(u); }
 
+  /* ذاكرة المحادثة: آخر كام دور بيتبعتوا مع السؤال عشان المتابعة تفضل على نفس الموضوع */
+  function histToGemini(hist) {
+    var out = [];
+    (hist || []).forEach(function (h) {
+      var r = h.role === "assistant" ? "model" : "user";
+      if (out.length && out[out.length - 1].role === r) out[out.length - 1].parts[0].text += "\n" + h.content;
+      else out.push({ role: r, parts: [{ text: h.content }] });
+    });
+    while (out.length && out[0].role !== "user") out.shift();
+    return out;
+  }
   function askGemini(prompt, sys, opts) {
     var key = gKey();
     if (!key) return Promise.reject({ code: "nokey", prov: "gemini" });
     var body = {
-      contents: [{ role: "user", parts: [{ text: prompt }] }],
+      contents: histToGemini(opts && opts.history).concat([{ role: "user", parts: [{ text: prompt }] }]),
       generationConfig: { temperature: (opts && opts.temperature) || 0.7, maxOutputTokens: (opts && opts.maxTokens) || 900 }
     };
     if (sys) body.systemInstruction = { parts: [{ text: sys }] };
@@ -272,6 +283,7 @@
     if (!key) return Promise.reject({ code: "nokey", prov: "groq" });
     var msgs = [];
     if (sys) msgs.push({ role: "system", content: sys });
+    ((opts && opts.history) || []).forEach(function (h) { msgs.push({ role: h.role, content: h.content }); });
     msgs.push({ role: "user", content: prompt });
     var body = { model: Q_MODEL, messages: msgs, temperature: (opts && opts.temperature) || 0.7, max_tokens: (opts && opts.maxTokens) || 900 };
     if (opts && opts.json) body.response_format = { type: "json_object" };
@@ -1142,6 +1154,37 @@
     addMsg("me", q);
     runQuestion(q);
   }
+  var HIST_TURNS = 6, HIST_CHARS = 450;
+  function convoHistory(q) {
+    var log = UI.log.slice();
+    if (log.length && log[log.length - 1].who === "me" && log[log.length - 1].text === clean(q)) log.pop();
+    var out = [];
+    log.forEach(function (m) {
+      if (!m || m.action || !m.text || m.text === "بفكر…") return;
+      var t = String(m.text).replace(/\s+/g, " ").slice(0, HIST_CHARS);
+      var r = m.who === "me" ? "user" : "assistant";
+      if (out.length && out[out.length - 1].role === r) out[out.length - 1].content += " / " + t;
+      else out.push({ role: r, content: t });
+    });
+    out = out.slice(-HIST_TURNS);
+    while (out.length && out[0].role !== "user") out.shift();
+    return out;
+  }
+  var AGG_RX = /(مين|كام|اكتر|اقل|اجمالي|اجمال|كل |عدد|المخزون|المعمل|الشهر|الاسبوع|النهارده|بكره|مواعيد|مصروف)/;
+  var FOLLOW_RX = /(^|\s)(هو|هي|ده|دي|عليه|عليها|له|لها|ليه|ليها|معاه|معاها|منه|منها|اخر|كمان|وبعدين)(\s|$)/;
+  function contextFor(q) {
+    var hits = findPatientsIn(q), qn = normAr(q);
+    if (hits.length) {
+      if (hits.length === 1 || normName(hits[0].name) === normName(hits[1].name)) UI.lastPat = hits[0].id;
+      return patientContext(q);
+    }
+    if (UI.lastPat && UI.log.length > 1 && FOLLOW_RX.test(qn) && !AGG_RX.test(qn)) {
+      var lp = patById(D(), UI.lastPat);
+      if (lp) return "(متابعة: السؤال ده على نفس العيان اللي اتكلمنا عنه فوق)\n" + patientContext(lp.name);
+    }
+    if (AGG_RX.test(qn) && !/(عيان|مريض|ملف)/.test(qn)) return "";
+    return patientContext(q);
+  }
   function runQuestion(q) {
     q = String(q || "").trim();
     if (!q) return;
@@ -1153,12 +1196,13 @@
       addMsg("ai", "السؤال ده محتاج صياغة حرة من الذكاء الاصطناعي، ومفيش مفتاح متسجل على الجهاز ده. حط المفتاح من الكارت اللي فوق («المفتاح مش متسجل») أو من «إعدادات AI». الأسئلة الجاهزة اللي فوق شغالة من غيره.");
       renderAssistant(); return;
     }
+    var hist = convoHistory(q);
     addMsg("ai", "بفكر…");
     renderAssistant();
-    var ctx = patientContext(q);
-    var sys = "أنت مساعد دكتور أسنان مصري شغال جوه برنامج عيادته. جاوب بالعامية المصرية، قصير ومباشر، واعتمد بس على البيانات اللي تحت. متخترعش أي رقم أو تاريخ مش موجود، ولو حاجة مش متسجلة قول إنها مش متسجلة. القرارات الطبية للدكتور، فماتقولش تشخيص نهائي.";
+    var ctx = contextFor(q);
+    var sys = "أنت مساعد دكتور أسنان مصري شغال جوه برنامج عيادته. المحادثة فيها أسئلة سابقة: لو السؤال متابعة («ومين أكتر واحد؟»، «وكام ده؟») كمّل على نفس الموضوع. جاوب بالعامية المصرية، قصير ومباشر، واعتمد بس على البيانات اللي تحت. متخترعش أي رقم أو تاريخ مش موجود، ولو حاجة مش متسجلة قول إنها مش متسجلة. القرارات الطبية للدكتور، فماتقولش تشخيص نهائي.";
     var prompt = "بيانات العيادة:\n" + digest() + (ctx ? ("\n\n" + ctx) : "") + "\n\nسؤال الدكتور: " + q;
-    askAI(prompt, sys).then(function (t) {
+    askAI(prompt, sys, { history: hist }).then(function (t) {
       UI.log.pop(); addMsg("ai", t); renderAssistant();
     }).catch(function (e) {
       UI.log.pop(); addMsg("ai", aiError(e)); renderAssistant();
