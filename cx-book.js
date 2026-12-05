@@ -64,7 +64,7 @@
     var s = settings(), base = location.href.split("#")[0].split("?")[0].replace(/[^\/]*$/, "");
     return base + "booking.html?d=" + s.days.join(",") + "&f=" + s.from + "&t=" + s.to + "&s=" + s.slot + "&h=" + s.horizon;
   }
-  function reqs() { return D().bookReqs || []; }
+  function reqs() { return dedupeById(D().bookReqs); }
   function pendingCount() { return reqs().filter(function (r) { return r.status === "pending"; }).length; }
   function tomorrowList() {
     var d = D(), t = shift(1);
@@ -87,13 +87,27 @@
     if (!r.id || !r.name || !/^\d{4}-\d{2}-\d{2}$/.test(r.date) || !/^\d{2}:\d{2}$/.test(r.time)) return null;
     return r;
   }
+  function dedupeById(arr) {
+    var seen = {}, out = [];
+    (arr || []).forEach(function (r) { if (r && !seen[r.id]) { seen[r.id] = 1; out.push(r); } });
+    return out;
+  }
   function ingest(list, src) {
-    var have = {}; reqs().forEach(function (r) { have[r.id] = 1; });
     var fresh = [], seen = {};
-    list.forEach(function (o) { var r = cleanReq(o, src); if (r && !have[r.id] && !seen[r.id]) { seen[r.id] = 1; fresh.push(r); } });
-    if (!fresh.length) return 0;
-    upd(function (d) { d.bookReqs = (d.bookReqs || []).concat(fresh).slice(-300); });
-    return fresh.length;
+    list.forEach(function (o) { var r = cleanReq(o, src); if (r && !seen[r.id]) { seen[r.id] = 1; fresh.push(r); } });
+    var cur = reqs(), have = {};
+    cur.forEach(function (r) { have[r.id] = 1; });
+    var hasDup = dedupeById(cur).length !== cur.length;
+    var add = fresh.filter(function (r) { return !have[r.id]; });
+    if (!add.length && !hasDup) return 0;
+    var added = 0;
+    upd(function (d) {
+      var ex = {}; (d.bookReqs || []).forEach(function (r) { ex[r.id] = 1; });
+      var really = add.filter(function (r) { return !ex[r.id]; });
+      added = really.length;
+      d.bookReqs = dedupeById((d.bookReqs || []).concat(really)).slice(-300);
+    });
+    return add.length;
   }
   function parsePasted(text) {
     var out = [], re = /BK\|([^|\n]*)\|(\d{4}-\d{2}-\d{2})\|(\d{2}:\d{2})\|([^|\n]*)\|([^|\n]*)\|([^|\n]*)\|([^\n]*)/g, m;
