@@ -534,9 +534,18 @@
     }
     if (k === "lookup") {
       var name = String(q).replace(/[؟?]/g, "").replace(/^(مريض|عيادة|بيانات|عن|فين|كام)\s+/g, "").trim();
-      var found = (data.patients || []).filter(function (p) { return name.length > 1 && String(p.name || "").indexOf(name) >= 0; });
-      if (!found.length) return "مفيش مريض بالاسم ده. اكتب جزء من الاسم وأنا أدور.";
+      var probe = name.length >= 2 ? name : String(q);
+      var found = findPatientsIn(probe);
       b = balances(data);
+      if (!found.length) {
+        var near = closeNames(probe, 5);
+        return "دورت على «" + probe + "» ومفيش عيان مطابق بالاسم ده."
+          + (near.length ? " أقرب الأسماء المسجلة: " + near.map(function (x) { return x.name + (x.phone ? " (" + x.phone + ")" : ""); }).join("، ") + ". تقصد مين؟"
+                         : " اكتب جزء من الاسم أو رقم التليفون وأنا أدور.");
+      }
+      if (found.length > 1 && normName(found[0].name) !== normName(found[1].name)) {
+        return "فيه " + found.length + " عيان مطابقين لـ«" + probe + "»: " + found.slice(0, 5).map(function (x) { return patLabel(data, x); }).join(" | ") + ". تقصد مين؟";
+      }
       var p0 = found[0], x0 = b[p0.id] || { billed: 0, paid: 0, balance: 0 }, lv = lastVisit(data, p0.id);
       return p0.name + ": علاج " + money(x0.billed) + "، دفع " + money(x0.paid) + "، الباقي " + money(x0.balance) + (lv ? "، آخر زيارة " + arabicDate(lv) : "، مفيش زيارات مسجّلة") + ".";
     }
@@ -888,30 +897,110 @@
 
   /* ---------------------------- العيان بالاسم + سياق السؤال ---------------------------- */
   function normAr(s) {
-    return String(s || "").replace(/[أإآ]/g, "ا").replace(/ى/g, "ي").replace(/ة/g, "ه")
-      .replace(/[\u064B-\u0652]/g, "").replace(/\s+/g, " ").trim().toLowerCase();
+    return String(s || "").replace(/[أإآٱ]/g, "ا").replace(/ى/g, "ي").replace(/ة/g, "ه")
+      .replace(/[\u064B-\u0652\u0640]/g, "")
+      .replace(/[٠-٩]/g, function (d) { return String("٠١٢٣٤٥٦٧٨٩".indexOf(d)); })
+      .replace(/\s+/g, " ").trim().toLowerCase();
   }
+  /* تنضيف خاص بالأسماء: الترقيم وأداة التعريف وؤ/ئ */
+  function normName(s) {
+    return normAr(s).replace(/[^\u0600-\u06FF0-9a-z ]+/g, " ")
+      .replace(/ؤ/g, "و").replace(/ئ/g, "ي").replace(/\s+/g, " ").trim();
+  }
+  function nameToks(s) {
+    return normName(s).split(" ").filter(Boolean).map(function (t) { return t.replace(/^ال/, ""); }).filter(Boolean);
+  }
+  function digitsOf(s) { return String(s || "").replace(/[^0-9]/g, ""); }
+  function edit1(a, b) {
+    if (a[0] !== b[0]) return false;
+    if (Math.abs(a.length - b.length) > 1) return false;
+    var i = 0, j = 0, diff = 0;
+    while (i < a.length && j < b.length) {
+      if (a[i] === b[j]) { i++; j++; continue; }
+      if (++diff > 1) return false;
+      if (a.length > b.length) i++; else if (b.length > a.length) j++; else { i++; j++; }
+    }
+    return diff + (a.length - i) + (b.length - j) <= 1;
+  }
+  function tokScore(a, b) {
+    if (!a || !b) return 0;
+    if (a === b) return 1;
+    var short = a.length <= b.length ? a : b, long = a.length <= b.length ? b : a;
+    if (short.length >= 2 && long.indexOf(short) === 0) return 0.9;
+    if (short.length >= 3 && long.indexOf(short) > 0) return 0.8;
+    if (short.length >= 4 && a.length >= 4 && b.length >= 4 && edit1(a, b)) return 0.55;
+    return 0;
+  }
+  function patientScore(qn, qt, qd, p) {
+    var pn = normName(p.name), pd = digitsOf(p.phone), sc = 0;
+    if (!pn) return 0;
+    if (qd && qd.length >= 3 && pd && pd.indexOf(qd) >= 0) return 130;
+    if (qn && pn === qn) sc = 120;
+    else if (qn.length >= 3 && qn.indexOf(pn) >= 0) sc = 110;
+    if (!sc && qt.length) {
+      var pt = nameToks(p.name), best = 0, used = 0;
+      qt.forEach(function (a) {
+        var one = 0;
+        pt.forEach(function (b) { var x = tokScore(a, b); if (x > one) one = x; });
+        if (one) { used++; if (one > best) best = one; }
+      });
+      if (used) sc = 40 + 40 * best + Math.min(used - 1, 2) * 12;
+    }
+    return sc;
+  }
+  /* بيدور بالاسم من أي جزء منه، بأي كلمة فيه، وبأرقام التليفون */
   function findPatientsIn(q) {
-    var data = D(), qn = normAr(q), out = [];
+    var data = D(), qn = normName(q), qt = nameToks(q), qd = digitsOf(q), out = [];
+    if (!qn && !qd) return [];
     (data.patients || []).forEach(function (p) {
-      var full = normAr(p.name);
-      if (!full) return;
-      var hit = qn.indexOf(full) >= 0;
-      if (!hit) {
-        var toks = full.split(" ").filter(function (t) { return t.length > 2; });
-        var m = 0;
-        toks.forEach(function (t) { if (qn.indexOf(t) >= 0) m++; });
-        hit = (toks.length >= 2 && m >= 2) || (toks.length === 1 && m === 1);
-      }
-      if (hit) out.push(p);
+      var s = patientScore(qn, qt, qd, p);
+      if (s >= 60) out.push({ p: p, s: s });
     });
-    out.sort(function (a, b) { return String(b.name).length - String(a.name).length; });
-    return out;
+    out.sort(function (a, b) { return b.s - a.s || String(a.p.name).length - String(b.p.name).length; });
+    if (out.length) {
+      var top = out[0].s;
+      out = out.filter(function (x) { return x.s >= top * 0.75; });
+    }
+    return out.map(function (x) { return x.p; });
+  }
+  function diceSim(a, b) {
+    if (!a || !b) return 0;
+    if (a === b) return 1;
+    var A = [], B = [], i;
+    for (i = 0; i < a.length - 1; i++) A.push(a.substr(i, 2));
+    for (i = 0; i < b.length - 1; i++) B.push(b.substr(i, 2));
+    var hit = 0;
+    A.forEach(function (x) { if (B.indexOf(x) >= 0) hit++; });
+    return (A.length + B.length) ? (2 * hit) / (A.length + B.length) : 0;
+  }
+  /* لما مفيش أي تطابق: أقرب الأسماء المسجلة بدل «مش موجود» */
+  function closeNames(q, n) {
+    var data = D(), qn = normName(q), qt = nameToks(q), out = [];
+    (data.patients || []).forEach(function (p) {
+      var sc = Math.max(patientScore(qn, qt, "", p), diceSim(qn, normName(p.name)) * 100);
+      if (sc > 20) out.push({ p: p, s: sc });
+    });
+    out.sort(function (a, b) { return b.s - a.s; });
+    return out.slice(0, n || 5).map(function (x) { return x.p; });
+  }
+  function patLabel(data, p) {
+    var lv = lastVisit(data, p.id);
+    return p.name + (p.phone ? (" · " + p.phone) : "") + (lv ? (" · آخر زيارة " + arabicDate(lv)) : " · مفيش زيارات مسجلة");
   }
   /* بيبعت للموديل اللي السؤال محتاجه عن العيان بس، من غير رقم تليفون إلا لو السؤال عنه */
   function patientContext(q) {
-    var data = D(), hits = findPatientsIn(q);
-    if (!hits.length) return "";
+    var data = D(), hits = findPatientsIn(q), qs = String(q || "").trim();
+    if (!hits.length) {
+      var near = closeNames(q, 5);
+      return "السؤال عن عيان بالاسم: «" + qs + "» — مفيش أي عيان مطابق بالاسم ده.\n"
+        + "أقرب الأسماء المسجلة: " + (near.length ? near.map(function (x) { return x.name + (x.phone ? " (" + x.phone + ")" : ""); }).join("، ") : "مفيش أسماء قريبة") + "\n"
+        + "ماتقولش «مفيش عيان» وخلاص: قول إنك دورت على الاسم ده، واعرض أقرب الأسماء دي، واسأله يقصد مين. ولو الأسماء مش قريبة، اسأله عن جزء تاني من الاسم أو رقم التليفون.";
+    }
+    if (hits.length > 1 && normName(hits[0].name) !== normName(hits[1].name)) {
+      return "السؤال عن عيان بالاسم: «" + qs + "» — فيه " + hits.length + " عيان مطابقين:\n"
+        + hits.slice(0, 6).map(function (x, i) { return (i + 1) + ". " + patLabel(data, x); }).join("\n") + "\n"
+        + "ماتختارش واحد لوحدك: اعرض الأسماء دي باختصار (الاسم والتليفون وآخر زيارة) واسأله يقصد مين.";
+    }
     var p = hits[0], b = balances(data)[p.id] || { billed: 0, paid: 0, balance: 0 }, lines = [];
     lines.push("العيان اللي السؤال عنه: " + p.name + (p.age ? (" | السن: " + p.age) : "") + (p.createdAt ? (" | مسجل من " + p.createdAt) : ""));
     var lv = lastVisit(data, p.id);
@@ -994,7 +1083,7 @@
     if (act.type === "open") {
       if (!act.hits.length) { addMsg("ai", "مين العيان اللي أفتح ملفه؟ اكتب الاسم."); renderAssistant(); return; }
       if (act.hits.length > 1 && String(act.hits[0].name) !== String(act.hits[1].name)) {
-        addMsg("ai", "فيه أكتر من عيان بالاسم ده: " + act.hits.slice(0, 4).map(function (x) { return x.name; }).join("، ") + ". اكتب الاسم كامل.");
+        addMsg("ai", "فيه " + act.hits.length + " عيان مطابقين: " + act.hits.slice(0, 5).map(function (x) { return patLabel(D(), x); }).join(" | ") + ". اكتب اسم أوضح أو رقم التليفون.");
         renderAssistant();
         return;
       }
@@ -1123,7 +1212,7 @@
       function filter() {
         box.innerHTML = "";
         var q = String(UI.q || "").trim();
-        list.filter(function (x) { return !q || String(x.patient.name || "").indexOf(q) >= 0; }).slice(0, 60).forEach(function (x) {
+        list.filter(function (x) { var qn = normName(q), qd = digitsOf(q), pd = digitsOf(x.patient.phone || ""); return !q || normName(x.patient.name).indexOf(qn) >= 0 || (qd && pd.indexOf(qd) >= 0); }).slice(0, 60).forEach(function (x) {
           var it = $("div", "cxai-item");
           var nm = $("div", "nm", x.patient.name + (x.extra.time ? " · " + arabicDate(x.extra.date) + " " + x.extra.time : x.extra.date ? " · " + arabicDate(x.extra.date) : x.extra.amount ? " · " + money(x.extra.amount) : ""));
           var vl = $("div", "vl", x.patient.phone || "");
