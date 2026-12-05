@@ -414,7 +414,7 @@
     });
   }
   /* الصور: جيميناي الأول لأنه بيقرا الخط العربي أحسن بكتير في التجربة، وGroq احتياطي */
-  function askVision(prompt, dataUrl) {
+  function askVision(prompt, dataUrl, sysOver) {
     if (!navigator.onLine) return Promise.reject({ code: "offline" });
     var u = usage(), order = [];
     if (gKey() && !u.deadG) order.push("gemini");
@@ -428,7 +428,7 @@
         return Promise.reject(e);
       }
       var p = order[i], fn = (p === "gemini") ? geminiVision : groqVision;
-      return fn(dataUrl, prompt, OCR_SYS).catch(function (e) { errs.push(e || {}); return step(i + 1); });
+      return fn(dataUrl, prompt, sysOver || OCR_SYS).catch(function (e) { errs.push(e || {}); return step(i + 1); });
     }
     return step(0);
   }
@@ -494,7 +494,81 @@
     return "unknown";
   }
 
+  /* ---------------------------- بيانات إضافية: مخزون / معمل / خطط / مصروفات ---------------------------- */
+  function stockSummary(data) {
+    var recs = (data.stock || []).filter(function (r) { return r && !r.hidden; });
+    var out = [], low = [], need = [], counted = 0;
+    recs.forEach(function (r) {
+      var name = String(r.name || (String(r.id || "").indexOf("c:") === 0 ? String(r.id).slice(2) : "")).trim();
+      if (!name) return;
+      var q = (r.qty === null || r.qty === undefined || r.qty === "" || isNaN(+r.qty)) ? null : +r.qty, mn = +r.min || 0;
+      if (q !== null) counted++;
+      if (q !== null && q <= 0) out.push(name);
+      else if (q !== null && mn > 0 && q <= mn) low.push(name + " (" + q + ")");
+      else if (r.need) need.push(name);
+    });
+    return { out: out, low: low, need: need, counted: counted, total: recs.length };
+  }
+  function stockText(data) {
+    var s = stockSummary(data);
+    if (!s.out.length && !s.low.length && !s.need.length) {
+      return s.counted ? ("مفيش صنف خلصان أو قرّب يخلص في الأصناف اللي اتعدّت (" + s.counted + " صنف). الأصناف اللي ماتعدّتش مش ظاهرة عندي.") : "مفيش جرد مسجل للمخزون لسه، فمقدرش أقول إيه الناقص.";
+    }
+    var p = [];
+    if (s.out.length) p.push("خلصان: " + s.out.slice(0, 15).join("، "));
+    if (s.low.length) p.push("قرّب يخلص: " + s.low.slice(0, 15).join("، "));
+    if (s.need.length) p.push("متعلّم إنك محتاجه: " + s.need.slice(0, 15).join("، "));
+    return p.join(" | ") + ". (من " + s.counted + " صنف متعدّ، والباقي ماتعدّش)";
+  }
+  var LAB_ST = { sent: "اتبعت للمعمل", ready: "جاهز عند المعمل", received: "وصل العيادة", fitted: "اتركّب" };
+  function labList(data) {
+    return (data.labJobs || []).filter(function (j) { return j && j.status !== "fitted" && patById(data, j.patientId); }).map(function (j) {
+      var p = patById(data, j.patientId), work = j.work || j.workType || j.type || j.item || "";
+      var late = j.status === "sent" && j.dueDate && j.dueDate < today();
+      return { text: p.name + (work ? " (" + work + ")" : "") + " — " + (j.labName || "معمل مش مكتوب") + " — " + (LAB_ST[j.status] || LAB_ST.sent) + (j.dueDate ? " — ميعاد " + j.dueDate : "") + (late ? " — متأخر" : ""), late: late };
+    });
+  }
+  function labText(data) {
+    var l = labList(data);
+    if (!l.length) return "مفيش شغل شغال في المعمل دلوقتي (كله اتركّب أو مفيش حاجة متسجلة).";
+    var late = l.filter(function (x) { return x.late; }).length;
+    return l.length + " شغل في المعمل" + (late ? " (منهم " + late + " متأخر)" : "") + ": " + l.slice(0, 10).map(function (x) { return x.text; }).join(" | ");
+  }
+  function plansList(data) {
+    return (data.plans || []).map(function (pl) {
+      var p = patById(data, pl.patientId); if (!p) return null;
+      var done = (pl.sessions || []).length, planned = +pl.planned || 0;
+      if (planned && done >= planned) return null;
+      var paid = sum((data.payments || []).filter(function (x) { return x.planId === pl.id; }), function (x) { return x.amount; });
+      return p.name + " — " + (pl.treatment || "خطة") + " — جلسات " + done + "/" + (planned || "؟") + " — متبقي من الخطة " + money(num(pl.total) - paid);
+    }).filter(Boolean);
+  }
+  function plansText(data) {
+    var l = plansList(data);
+    return l.length ? (l.length + " خطة علاج شغالة: " + l.slice(0, 10).join(" | ")) : "مفيش خطط علاج شغالة دلوقتي.";
+  }
+  function expText(data) {
+    var ym = today().slice(0, 7), ex = data.expenses || [], mo = ex.filter(function (x) { return String(x.date || "").slice(0, 7) === ym; });
+    if (!ex.length) return "مفيش مصروفات متسجلة.";
+    var cat = {};
+    mo.forEach(function (x) { var c = x.category || "غير مصنّف"; cat[c] = (cat[c] || 0) + num(x.amount); });
+    var top = Object.keys(cat).sort(function (a, b) { return cat[b] - cat[a]; }).slice(0, 6).map(function (c) { return c + " " + money(cat[c]); });
+    var last = ex.slice().sort(function (a, b) { return String(b.date || "") < String(a.date || "") ? -1 : 1; }).slice(0, 4).map(function (x) { return String(x.date || "").slice(0, 10) + " " + (x.category || "") + (x.desc ? " (" + x.desc + ")" : "") + " " + money(x.amount); });
+    return "مصروفات الشهر ده: " + money(sum(mo, function (x) { return x.amount; })) + " (" + mo.length + " بند)" + (top.length ? " — أكتر: " + top.join("، ") : "") + ". آخر المصروفات: " + last.join(" | ");
+  }
+  function extraLocal(q) {
+    var data = D(), qn = normAr(q);
+    if (/(مخزون|خامات|مستلزمات|جرد)/.test(qn) || (/ناقص/.test(qn) && !/(عيان|مريض)/.test(qn))) return stockText(data);
+    if (/(معمل|لاب|تركيبات)/.test(qn) && !/(مصروف|حساب)/.test(qn)) return labText(data);
+    if (/(مصروف|مصاريف|صرفت)/.test(qn)) return expText(data);
+    if (/(خطه علاج|خطط|جلسات)/.test(qn)) return plansText(data);
+    if (/(تقويم اسنان|تقويم|ortho)/.test(qn)) return "مفيش بيانات تقويم متسجلة في البرنامج غير خامات التقويم في المخزون، فمقدرش أجاوب عن حالات تقويم.";
+    return "";
+  }
+
   function answerLocal(q) {
+    var xl = extraLocal(q);
+    if (xl) return xl;
     var data = D(), k = detect(q), b, l;
     if (k === "today") {
       var t = todayStats(data);
@@ -575,6 +649,11 @@
     lines.push("منقطعين أكتر من 6 شهور: " + l.length);
     lines.push("أكتر علاجات (سنة): " + tr.map(function (x) { return x.name + " x" + x.count + " = " + Math.round(x.revenue) + "ج"; }).join(" | "));
     lines.push("أيام الشغل: " + wd.map(function (x) { return x.day + ":" + x.visits; }).join(" | "));
+    lines.push("المخزون: " + stockText(data));
+    lines.push("المعمل: " + labText(data));
+    lines.push("خطط العلاج: " + plansText(data));
+    lines.push("المصروفات: " + expText(data));
+    lines.push("التقويم: مفيش بيانات تقويم متسجلة (غير خامات المخزون)");
     lines.push("آخر 6 شهور (محصل/فواتير/تكاليف): " + mo.map(function (m) { return m.label + " " + Math.round(m.collected) + "/" + Math.round(m.billed) + "/" + Math.round(m.costs); }).join(" | "));
     return lines.join("\n");
   }
@@ -780,7 +859,7 @@
         UI.log.pop();
         addMsg("ai", t);
         var last = UI.log[UI.log.length - 1];
-        last.copy = t; last.ocr = true;
+        last.copy = t; last.ocr = true; last.photoUrl = dataUrl;
         renderAssistant();
       }).catch(function (e) {
         UI.log.pop(); addMsg("ai", aiError(e)); renderAssistant();
@@ -788,15 +867,169 @@
     });
   }
 
-  function renderActionCard(m) {
+
+  /* ---------------------------- فاتورة مورد / روشتة ورق من صورة: كارت تأكيد قبل أي كتابة ---------------------------- */
+  var XT_SYS = "انت بتقرا صورة من عيادة أسنان وبترجّع JSON فقط من غير أي كلام تاني ولا علامات ```. "
+    + "انقل الأسماء والأرقام والتواريخ زي ما هي مكتوبة في الصورة بالحرف، بنفس اللغة والإملاء (اسم الصنف إنجليزي يفضل إنجليزي، عربي يفضل عربي)، ممنوع تترجم أو تصلّح أو تختصر أو تستبدل اسم بتاني. "
+    + "أي نص أو رقم مش متأكد منه ١٠٠٪ حطه بالشكل (؟النص). لو مش مقروء خالص اكتب (؟غير واضح). ممنوع تخمّن من غير العلامة دي. متضيفش حاجة مش في الصورة.";
+  var XT_INV = 'الصورة فاتورة مورد خامات. رجّع JSON بالشكل ده بس: {"supplier":"اسم المورد زي ما هو مكتوب أو فاضي","date":"YYYY-MM-DD أو فاضي","items":[{"name":"اسم الصنف بالحرف زي المكتوب","qty":رقم الكمية المستلمة},...]}. صف لكل صنف. الكمية رقم بس، ولو مش واضحة خليها null. متحطش أسعار.';
+  var XT_RX = 'الصورة روشتة ورق. رجّع JSON بالشكل ده بس: {"patient":"اسم المريض زي المكتوب أو فاضي","date":"YYYY-MM-DD أو فاضي","diagnosis":"التشخيص زي المكتوب أو فاضي","meds":["دواء وجرعته بالحرف زي المكتوب",...],"note":"أي ملاحظات تانية مكتوبة أو فاضي"}. سطر لكل دواء بنفس الكتابة.';
+  function parseXtJson(t) {
+    var a = String(t || "").indexOf("{"), b = String(t || "").lastIndexOf("}");
+    if (a < 0 || b <= a) return null;
+    try { return JSON.parse(String(t).slice(a, b + 1)); } catch (e) { return null; }
+  }
+  function unsureTxt(v) { return /\(؟|؟غير|\?\s*غير/.test(String(v || "")); }
+  function normDate(v) {
+    v = String(v || "").replace(/[٠-٩]/g, function (dg) { return String("٠١٢٣٤٥٦٧٨٩".indexOf(dg)); }).trim();
+    var m = v.match(/^(\d{4})-(\d{1,2})-(\d{1,2})$/);
+    if (!m) return "";
+    return m[1] + "-" + ("0" + m[2]).slice(-2) + "-" + ("0" + m[3]).slice(-2);
+  }
+  function startExtract(kind, dataUrl) {
+    if (!anyKey()) { addMsg("ai", aiError({ code: "nokey" })); renderAssistant(); return; }
+    addMsg("ai", kind === "inv" ? "بقرا الفاتورة…" : "بقرا الروشتة…");
+    renderAssistant();
+    askVision(kind === "inv" ? XT_INV : XT_RX, dataUrl, XT_SYS).then(function (t) {
+      UI.log.pop();
+      var j = parseXtJson(t);
+      if (!j) { addMsg("ai", "مقدرتش أطلّع بيانات مترتبة من الصورة. جرّب صورة أوضح، أو استخدم «اقرا الصورة» وانسخ النص."); renderAssistant(); return; }
+      if (kind === "inv") {
+        var items = (Array.isArray(j.items) ? j.items : []).map(function (x) {
+          var q = (x && x.qty != null && x.qty !== "") ? num(x.qty) : 0;
+          return { name: String((x && x.name) || "").trim(), qty: q > 0 ? q : "", on: true };
+        }).filter(function (x) { return x.name; });
+        if (!items.length) { addMsg("ai", "مالقيتش أصناف مقروءة في الفاتورة دي."); renderAssistant(); return; }
+        UI.log.push({ who: "ai", text: "", action: { type: "inv", items: items, supplier: String(j.supplier || "").trim(), date: normDate(j.date) || today(), state: "pending", note: "" } });
+      } else {
+        var meds = (Array.isArray(j.meds) ? j.meds : String(j.meds || "").split(/\n/)).map(function (x) { return String(x || "").trim(); }).filter(Boolean);
+        var pn = String(j.patient || "").trim(), hits = (pn && !unsureTxt(pn)) ? findPatientsIn(pn) : [];
+        var amb = hits.length > 1 && normName(hits[0].name) !== normName(hits[1].name);
+        UI.log.push({ who: "ai", text: "", action: { type: "rx", patientId: (hits.length && !amb) ? hits[0].id : "", cands: amb ? hits.slice(0, 6).map(function (x) { return x.id; }) : [], printed: pn, date: normDate(j.date) || today(), diagnosis: String(j.diagnosis || "").trim(), meds: meds.join("\n"), rnote: String(j.note || "").trim(), state: "pending", note: "" } });
+      }
+      renderAssistant();
+    }).catch(function (e) { UI.log.pop(); addMsg("ai", aiError(e)); renderAssistant(); });
+  }
+  function renderInvCard(m) {
+    var a = m.action;
+    var c = $("div", "cxai-confirm");
+    c.appendChild($("div", "cxai-confirm-t", "تأكيد إضافة فاتورة للمخزون"));
+    var und = $("div", "cxai-note"); und.style.fontWeight = "700"; und.style.marginBottom = "6px";
+    function cnt() { return a.items.filter(function (x) { return x.on; }).length; }
+    function refreshU() { und.textContent = "فهمت كده: فاتورة " + (a.supplier || "مورد") + " فيها " + cnt() + " صنف هتتضاف للمخزون بالأسماء زي ما هي مكتوبة، صح؟"; }
+    refreshU(); c.appendChild(und);
+    c.appendChild($("div", "cxai-note", "راجع كل اسم وكمية على الفاتورة. أي صنف فيه (؟ لازم تصلّحه أو تشيله."));
+    var data = D();
+    a.items.forEach(function (it, i) {
+      var r = $("div", "cxai-row"); r.style.marginTop = "6px"; r.style.alignItems = "center";
+      var cb = $("input"); cb.type = "checkbox"; cb.checked = it.on; cb.style.flex = "0 0 22px";
+      cb.onchange = function () { it.on = cb.checked; refreshU(); };
+      var nm = $("input", "cxai-input"); nm.value = it.name; nm.setAttribute("dir", "auto");
+      if (unsureTxt(it.name)) nm.style.borderColor = "#E8A33D";
+      nm.oninput = function () { it.name = nm.value; nm.style.borderColor = unsureTxt(nm.value) ? "#E8A33D" : ""; };
+      var q = $("input", "cxai-input"); q.type = "number"; q.inputMode = "decimal"; q.value = it.qty; q.placeholder = "الكمية"; q.style.flex = "0 0 74px";
+      q.oninput = function () { it.qty = q.value === "" ? "" : num(q.value); };
+      r.appendChild(cb); r.appendChild(nm); r.appendChild(q); c.appendChild(r);
+      var ex = stockMatch(data, it.name);
+      if (ex) c.appendChild($("div", "cxai-note", "موجود في المخزون وهيتزوّد عليه (الحالي " + (ex.qty == null || ex.qty === "" ? "؟" : ex.qty) + ")"));
+    });
+    var d2 = $("input", "cxai-input"); d2.type = "date"; d2.value = a.date; d2.style.marginTop = "8px"; d2.onchange = function () { a.date = d2.value; };
+    c.appendChild(d2);
+    var row = $("div", "cxai-row"); row.style.marginTop = "10px";
+    var ok = $("button", "cxai-btn primary", "تأكيد"); ok.onclick = function () { confirmAction(m); };
+    var no = $("button", "cxai-btn soft", "إلغاء"); no.onclick = function () { a.state = "cancelled"; m.text = "اتلغى، مفيش حاجة اتسجلت."; renderAssistant(); };
+    row.appendChild(ok); row.appendChild(no); c.appendChild(row);
+    if (a.note) c.appendChild($("div", "cxai-note", a.note));
+    return c;
+  }
+  function renderRxCard(m) {
     var a = m.action, data = D(), p = patById(data, a.patientId);
     var c = $("div", "cxai-confirm");
-    c.appendChild($("div", "cxai-confirm-t", a.type === "appt" ? "تأكيد حجز موعد" : "تأكيد تسجيل دفعة"));
-    var pr = $("div", "cxai-kv");
-    pr.appendChild($("span", null, "العيان"));
-    pr.appendChild($("b", null, p ? p.name : "مش متحدد"));
-    c.appendChild(pr);
-    if (!p) {
+    c.appendChild($("div", "cxai-confirm-t", "تأكيد حفظ روشتة في ملف العيان"));
+    var und = $("div", "cxai-note"); und.style.fontWeight = "700"; und.style.marginBottom = "6px";
+    function refreshU() { var n = String(a.meds || "").split(/\n/).filter(function (x) { return x.trim(); }).length; und.textContent = "فهمت كده: روشتة فيها " + n + " دواء هتتحفظ في ملف " + (patById(D(), a.patientId) ? patById(D(), a.patientId).name : "(العيان لسه ماتحددش)") + "، صح؟"; }
+    refreshU(); c.appendChild(und);
+    if (a.printed) c.appendChild($("div", "cxai-note", "الاسم المكتوب على الروشتة: " + a.printed));
+    var sel = $("select", "cxai-select");
+    var o0 = $("option", null, (a.cands && a.cands.length) ? ("فيه " + a.cands.length + " أسماء مطابقة، اختار العيان") : "اختار العيان"); o0.value = ""; sel.appendChild(o0);
+    (a.cands || []).forEach(function (id) { var cp = patById(data, id); if (!cp) return; var o = $("option", null, patLabel(data, cp)); o.value = cp.id; sel.appendChild(o); });
+    (data.patients || []).filter(function (x) { return (a.cands || []).indexOf(x.id) < 0; }).slice(0, 400).forEach(function (x) { var o = $("option", null, x.name); o.value = x.id; sel.appendChild(o); });
+    sel.value = a.patientId || "";
+    sel.onchange = function () { a.patientId = sel.value; a.note = ""; refreshU(); };
+    sel.style.marginTop = "8px"; c.appendChild(sel);
+    var dx = $("input", "cxai-input"); dx.placeholder = "التشخيص"; dx.value = a.diagnosis; dx.style.marginTop = "8px"; dx.oninput = function () { a.diagnosis = dx.value; };
+    c.appendChild(dx);
+    var md = $("textarea", "cxai-input"); md.rows = 5; md.value = a.meds; md.placeholder = "الأدوية (سطر لكل دواء)"; md.style.marginTop = "8px"; md.setAttribute("dir", "auto");
+    md.oninput = function () { a.meds = md.value; refreshU(); };
+    c.appendChild(md);
+    var nt = $("input", "cxai-input"); nt.placeholder = "ملاحظات"; nt.value = a.rnote; nt.style.marginTop = "8px"; nt.oninput = function () { a.rnote = nt.value; };
+    c.appendChild(nt);
+    var d2 = $("input", "cxai-input"); d2.type = "date"; d2.value = a.date; d2.style.marginTop = "8px"; d2.onchange = function () { a.date = d2.value; };
+    c.appendChild(d2);
+    var row = $("div", "cxai-row"); row.style.marginTop = "10px";
+    var ok = $("button", "cxai-btn primary", "تأكيد"); ok.onclick = function () { confirmAction(m); };
+    var no = $("button", "cxai-btn soft", "إلغاء"); no.onclick = function () { a.state = "cancelled"; m.text = "اتلغى، مفيش حاجة اتسجلت."; renderAssistant(); };
+    row.appendChild(ok); row.appendChild(no); c.appendChild(row);
+    if (a.note) c.appendChild($("div", "cxai-note", a.note));
+    return c;
+  }
+  function stockNorm(s) { return String(s || "").toLowerCase().replace(/[أإآ]/g, "ا").replace(/ة/g, "ه").replace(/ى/g, "ي").replace(/[\u064B-\u0652]/g, "").replace(/\s+/g, " ").trim(); }
+  function stockMatch(data, name) {
+    var n = stockNorm(name); if (!n) return null;
+    var hit = null;
+    (data.stock || []).forEach(function (r) {
+      if (!r || r.hidden || hit) return;
+      var nm = r.name || (String(r.id || "").indexOf("c:") === 0 ? String(r.id).slice(2) : "");
+      if (stockNorm(nm) === n) hit = r;
+    });
+    return hit;
+  }
+  function writeStockRows(rows, noteTxt) {
+    var api = window.__cxApi;
+    if (!api || typeof api.set !== "function") return false;
+    api.set(function (prev) {
+      var next = {}, k;
+      for (k in prev) next[k] = prev[k];
+      var st = (prev.stock || []).slice();
+      rows.forEach(function (r) {
+        var idx = -1;
+        st.forEach(function (x, i) { if (idx < 0 && x && !x.hidden) { var nm = x.name || (String(x.id || "").indexOf("c:") === 0 ? String(x.id).slice(2) : ""); if (stockNorm(nm) === stockNorm(r.name)) idx = i; } });
+        if (idx >= 0) {
+          var cur = st[idx], q0 = (cur.qty === null || cur.qty === undefined || cur.qty === "" || isNaN(+cur.qty)) ? 0 : +cur.qty;
+          var up = {}; for (k in cur) up[k] = cur[k]; up.qty = q0 + r.qty; st[idx] = up;
+        } else {
+          st.push({ id: newId(), custom: true, name: r.name, qty: r.qty, min: 0, note: noteTxt });
+        }
+      });
+      next.stock = st;
+      return next;
+    });
+    return true;
+  }
+
+  function renderActionCard(m) {
+    if (m.action.type === "inv") return renderInvCard(m);
+    if (m.action.type === "rx") return renderRxCard(m);
+    var a = m.action, data = D(), p = patById(data, a.patientId);
+    var c = $("div", "cxai-confirm");
+    c.appendChild($("div", "cxai-confirm-t", a.type === "appt" ? "تأكيد حجز موعد" : a.type === "exp" ? "تأكيد تسجيل مصروف" : a.type === "case" ? "تأكيد تسجيل علاج" : "تأكيد تسجيل دفعة"));
+    var und = $("div", "cxai-note"); und.style.fontWeight = "700"; und.style.marginBottom = "6px";
+    function understood() {
+      var pn = p ? p.name : "(العيان لسه ماتحددش)";
+      if (a.type === "appt") return "فهمت كده: حجز موعد لـ " + pn + " يوم " + (a.date ? weekdayOf(a.date) + " " + arabicDate(a.date) : "؟") + " الساعة " + (a.time || "؟") + "، صح؟";
+      if (a.type === "pay") return "فهمت كده: دفعة " + (num(a.amount) > 0 ? money(a.amount) : "(المبلغ ناقص)") + " من " + pn + " بتاريخ " + (a.date ? arabicDate(a.date) : "؟") + "، صح؟";
+      if (a.type === "exp") return "فهمت كده: مصروف " + (num(a.amount) > 0 ? money(a.amount) : "(المبلغ ناقص)") + " تحت «" + (a.category || "أخرى") + "»" + (a.desc ? " (" + a.desc + ")" : "") + " بتاريخ " + (a.date ? arabicDate(a.date) : "؟") + "، صح؟";
+      return "فهمت كده: علاج «" + (a.treatment || "؟") + "» لـ " + pn + (a.teeth && a.teeth.length ? " على سن " + a.teeth.join("، ") : "") + " بسعر " + (num(a.amount) > 0 ? money(a.amount) : "(السعر ناقص)") + " بتاريخ " + (a.date ? arabicDate(a.date) : "؟") + "، صح؟";
+    }
+    function refreshU() { und.textContent = understood(); }
+    refreshU(); c.appendChild(und);
+    if (a.type !== "exp") {
+      var pr = $("div", "cxai-kv");
+      pr.appendChild($("span", null, "العيان"));
+      pr.appendChild($("b", null, p ? p.name : "مش متحدد"));
+      c.appendChild(pr);
+    }
+    if (a.type !== "exp" && !p) {
       var sel = $("select", "cxai-select");
       var o0 = $("option", null, (a.cands && a.cands.length) ? ("فيه " + a.cands.length + " أسماء مطابقة، اختار العيان") : "اختار العيان"); o0.value = ""; sel.appendChild(o0);
       (a.cands || []).forEach(function (id) { var cp = patById(data, id); if (!cp) return; var o = $("option", null, patLabel(data, cp)); o.value = cp.id; sel.appendChild(o); });
@@ -807,19 +1040,40 @@
     }
     if (a.type === "appt") {
       var r1 = $("div", "cxai-row"); r1.style.marginTop = "8px";
-      var d = $("input", "cxai-input"); d.type = "date"; d.value = a.date; d.onchange = function () { a.date = d.value; };
-      var t = $("input", "cxai-input"); t.type = "time"; t.value = a.time; t.onchange = function () { a.time = t.value; };
+      var d = $("input", "cxai-input"); d.type = "date"; d.value = a.date; d.onchange = function () { a.date = d.value; refreshU(); };
+      var t = $("input", "cxai-input"); t.type = "time"; t.value = a.time; t.onchange = function () { a.time = t.value; refreshU(); };
       r1.appendChild(d); r1.appendChild(t); c.appendChild(r1);
       var clash = (data.appointments || []).filter(function (x) { return x.date === a.date && x.time === a.time && !x.done; });
       if (clash.length) c.appendChild($("div", "cxai-warn", "فيه " + clash.length + " موعد تاني في نفس الوقت ده."));
     } else {
+      if (a.type === "exp") {
+        var cr = $("div", "cxai-chips"); cr.style.marginTop = "8px";
+        ["خامات", "معمل", "إيجار", "مرتبات", "أخرى"].forEach(function (cn) {
+          var cb = $("button", "cxai-chip" + (a.category === cn ? " on" : ""), cn);
+          if (a.category === cn) { cb.style.background = "#10303A"; cb.style.color = "#fff"; cb.style.borderColor = "#10303A"; }
+          cb.onclick = function () { a.category = cn; renderAssistant(); };
+          cr.appendChild(cb);
+        });
+        c.appendChild(cr);
+        var di = $("input", "cxai-input"); di.placeholder = "بيان (اختياري)"; di.value = a.desc || ""; di.style.marginTop = "8px";
+        di.oninput = function () { a.desc = di.value; refreshU(); };
+        c.appendChild(di);
+      }
+      if (a.type === "case") {
+        var ti = $("input", "cxai-input"); ti.placeholder = "اسم العلاج"; ti.value = a.treatment || ""; ti.style.marginTop = "8px";
+        ti.oninput = function () { a.treatment = ti.value; refreshU(); };
+        c.appendChild(ti);
+        var te = $("input", "cxai-input"); te.placeholder = "الأسنان (مثال: 16, 17)"; te.value = (a.teeth || []).join(", "); te.style.marginTop = "8px";
+        te.oninput = function () { a.teeth = String(te.value).replace(/[٠-٩]/g, function (dg) { return String("٠١٢٣٤٥٦٧٨٩".indexOf(dg)); }).split(/[^0-9]+/).filter(Boolean).map(Number).filter(function (n) { return n >= 11 && n <= 85; }); refreshU(); };
+        c.appendChild(te);
+      }
       var r2 = $("div", "cxai-row"); r2.style.marginTop = "8px";
-      var am = $("input", "cxai-input"); am.type = "number"; am.inputMode = "decimal"; am.value = a.amount || ""; am.placeholder = "المبلغ";
-      am.oninput = function () { a.amount = num(am.value); };
-      var d2 = $("input", "cxai-input"); d2.type = "date"; d2.value = a.date; d2.onchange = function () { a.date = d2.value; };
+      var am = $("input", "cxai-input"); am.type = "number"; am.inputMode = "decimal"; am.value = a.amount || ""; am.placeholder = a.type === "case" ? "السعر" : "المبلغ";
+      am.oninput = function () { a.amount = num(am.value); refreshU(); };
+      var d2 = $("input", "cxai-input"); d2.type = "date"; d2.value = a.date; d2.onchange = function () { a.date = d2.value; refreshU(); };
       r2.appendChild(am); r2.appendChild(d2); c.appendChild(r2);
       var bal = ((balances(data)[a.patientId] || {}).balance) || 0;
-      if (p) c.appendChild($("div", "cxai-note", "المتبقي عليه دلوقتي: " + money(bal)));
+      if (p && a.type === "pay") c.appendChild($("div", "cxai-note", "المتبقي عليه دلوقتي: " + money(bal)));
     }
     var row = $("div", "cxai-row"); row.style.marginTop = "10px";
     var ok = $("button", "cxai-btn primary", "تأكيد");
@@ -857,6 +1111,12 @@
         var pre = $("pre", "cxai-table"); pre.textContent = m.text; b.appendChild(pre);
       } else {
         b.appendChild(document.createTextNode(m.text));
+      }
+      if (m.photoUrl) {
+        var pr1 = $("button", "cxai-copy", "📦 دي فاتورة مورد، ضيفها للمخزون"); pr1.onclick = function () { startExtract("inv", m.photoUrl); };
+        var pr2 = $("button", "cxai-copy", "📝 دي روشتة، احفظها في ملف عيان"); pr2.onclick = function () { startExtract("rx", m.photoUrl); };
+        pr1.style.display = pr2.style.display = "block"; pr1.style.marginTop = "8px"; pr2.style.marginTop = "6px";
+        b.appendChild(pr1); b.appendChild(pr2);
       }
       if (m.copy) {
         var cb = $("button", "cxai-copy", "نسخ النص");
@@ -1037,8 +1297,23 @@
     var m = String(q || "").replace(/[٠-٩]/g, function (d) { return String("٠١٢٣٤٥٦٧٨٩".indexOf(d)); }).match(/\d[\d,\.]*/);
     return m ? num(String(m[0]).replace(/,/g, "")) : 0;
   }
+  function weekdayIndex(qn) {
+    var map = [["الاحد", 0], ["الاتنين", 1], ["الاثنين", 1], ["التلات", 2], ["الثلاثاء", 2], ["الاربع", 3], ["الخميس", 4], ["الجمعه", 5], ["السبت", 6]];
+    for (var i = 0; i < map.length; i++) if (qn.indexOf(map[i][0]) >= 0) return map[i][1];
+    return -1;
+  }
   function parseWhen(q) {
     var qn = normAr(q), m;
+    if (/بعد بكره/.test(qn)) return shift(2);
+    if (/اول امبارح|اول امس/.test(qn)) return shift(-2);
+    if (/امبارح|امس/.test(qn)) return shift(-1);
+    if (/(الاسبوع الجاي|الاسبوع اللي جاي|بعد اسبوع)/.test(qn)) return shift(7);
+    var wdi = weekdayIndex(qn);
+    if (wdi >= 0) {
+      var cur = new Date().getDay(), diff;
+      if (/(الماضي|اللي فات|اللي عدي|الفايت)/.test(qn)) { diff = cur - wdi; if (diff <= 0) diff += 7; return shift(-diff); }
+      diff = wdi - cur; if (diff <= 0) diff += 7; return shift(diff);
+    }
     if (/بكره|غدا/.test(qn)) return shift(1);
     if (/النهارده|اليوم/.test(qn)) return today();
     if ((m = qn.match(/بعد\s*(\d+)\s*يوم/))) return shift(+m[1]);
@@ -1059,17 +1334,41 @@
     else if (!ap && h < 12) h += 12;
     return pad(h) + ":" + pad(mi);
   }
+  var TREATS = [["كشف", "كشف"], ["حشو", "حشو"], ["خلع", "خلع"], ["تنضيف", "تنضيف"], ["تركيب", "تركيب"], ["عصب", "علاج عصب"], ["زرع", "زرعة"], ["تاج", "تاج"], ["جسر", "جسر"], ["تقويم", "تقويم"], ["تبييض", "تبييض"], ["فينير", "فينير"], ["جراح", "جراحة"]];
+  var EXP_CATS = [["معمل", /(معمل|لاب)/], ["إيجار", /(ايجار)/], ["مرتبات", /(مرتب|راتب|ممرض|سكرتير)/], ["خامات", /(خامات|خامه|مواد|بنج|قفاز|حشو|سنون|ابر|ماسك)/]];
+  function parseTeeth(q) {
+    var out = [], m, rx = /سن\s*(?:رقم\s*)?(\d{2})/g, qn = normAr(q);
+    while ((m = rx.exec(qn))) { var n = +m[1]; if (n >= 11 && n <= 85 && out.indexOf(n) < 0) out.push(n); }
+    return out;
+  }
   function parseAction(q) {
     var qn = normAr(q);
-    var verb = /(^|\s)(احجز|احجزلي|حجز|سجل|ضيف|اضف|احسب|افتح|افتحلي|وريني|روح)(\s|$)/.test(qn);
-    if (!verb) return null;
-    var type = "";
+    var verb = /(^|\s)(و)?(احجز|احجزلي|حجز|سجل|سجلي|ضيف|ضيفلي|اضف|اضافه|احسب|افتح|افتحلي|وريني|روح|حط|حطلي|اكتب|اكتبلي|اعمل|اعملي|نزل|عايز|عاوز|عايزه)(\s|$)/.test(qn);
+    var expKw = /(مصروف(?!ات)|مصاريف|صرفت|اشتريت|شريت)/.test(qn) && /\d/.test(qn);
+    if (!verb && !expKw) return null;
+    var type = "", payKw = /(دفعه|دفع|مبلغ|فلوس|حساب)/.test(qn), treatM = null;
+    TREATS.forEach(function (t) { if (!treatM && qn.indexOf(t[0]) >= 0) treatM = t; });
+    var hasTreat = !!treatM || /(^|\s)علاج(\s|$)/.test(qn);
     if (/(ملف|بيانات|صفحه|بروفايل)/.test(qn) && /(افتح|افتحلي|وريني|روح)/.test(qn)) type = "open";
+    else if (expKw) type = "exp";
     else if (/(موعد|احجز|حجز)/.test(qn)) type = "appt";
-    else if (/(دفعه|دفع|مبلغ|فلوس|حساب)/.test(qn)) type = "pay";
+    else if (hasTreat && !payKw && /(سجل|سجلي|ضيف|ضيفلي|اضف|اضافه|اكتب|اكتبلي|حط|حطلي|اعمل|اعملي|نزل)/.test(qn)) type = "case";
+    else if (payKw) type = "pay";
     if (!type) return null;
+    if (type === "exp") {
+      var cat = "أخرى";
+      for (var i = 0; i < EXP_CATS.length; i++) if (EXP_CATS[i][1].test(qn)) { cat = EXP_CATS[i][0]; break; }
+      var dm = String(q).replace(/[٠-٩]/g, function (d) { return String("٠١٢٣٤٥٦٧٨٩".indexOf(d)); }).match(/(?:^|\s)(?:على|علي|عشان|مقابل|ل|لـ)\s+([^\d]+?)\s*(?:\d|$)/);
+      return { type: "exp", q: q, hits: [], patient: null, amount: firstNum(q), date: parseWhen(q), time: "", category: cat, desc: dm ? dm[1].replace(/\s+/g, " ").trim() : "" };
+    }
     var hits = findPatientsIn(q);
-    return { type: type, q: q, hits: hits, patient: hits[0] || null, amount: firstNum(q), date: parseWhen(q), time: parseTime(q) };
+    var act = { type: type, q: q, hits: hits, patient: hits[0] || null, amount: firstNum(q), date: parseWhen(q), time: parseTime(q) };
+    if (type === "case") {
+      act.teeth = parseTeeth(q);
+      act.treatment = treatM ? treatM[1] : "علاج";
+      act.amount = firstNum(String(q).replace(/سن\s*(?:رقم\s*)?[\d٠-٩]{2}/g, " "));
+    }
+    return act;
   }
   function writeRecord(coll, obj) {
     var api = window.__cxApi;
@@ -1110,9 +1409,10 @@
         patientId: (act.patient && !amb) ? act.patient.id : "",
         cands: amb ? act.hits.slice(0, 6).map(function (x) { return x.id; }) : [],
         name: (act.patient && !amb) ? act.patient.name : "",
-        amount: act.type === "pay" ? (act.amount || 0) : 0,
+        amount: (act.type === "pay" || act.type === "exp" || act.type === "case") ? (act.amount || 0) : 0,
         date: act.date || (act.type === "appt" ? shift(1) : today()),
         time: act.time || "17:00",
+        category: act.category || "", desc: act.desc || "", treatment: act.treatment || "", teeth: act.teeth || [],
         state: "pending", note: ""
       }
     };
@@ -1121,8 +1421,55 @@
   }
   function confirmAction(item) {
     var a = item.action, data = D(), p = patById(data, a.patientId);
-    if (!p) { a.note = "اختار العيان الأول من القايمة."; renderAssistant(); return; }
-    if (a.type === "appt") {
+    if (a.type === "inv") {
+      var rows = a.items.filter(function (x) { return x.on; });
+      if (!rows.length) { a.note = "مفيش صنف متعلّم عليه."; renderAssistant(); return; }
+      var bad = rows.filter(function (x) { return !String(x.name).trim() || unsureTxt(x.name); });
+      if (bad.length) { a.note = "فيه اسم مش متأكد منه (؟). صلّحه أو شيل الصنف."; renderAssistant(); return; }
+      var noq = rows.filter(function (x) { return !(num(x.qty) > 0); });
+      if (noq.length) { a.note = "اكتب الكمية لكل صنف متعلّم."; renderAssistant(); return; }
+      if (!/^\d{4}-\d{2}-\d{2}$/.test(String(a.date || ""))) { a.note = "التاريخ مش مظبوط."; renderAssistant(); return; }
+      var wr = rows.map(function (x) { return { name: String(x.name).trim(), qty: num(x.qty) }; });
+      if (!writeStockRows(wr, "فاتورة " + (a.supplier || "مورد") + " " + a.date)) { a.note = "مش قادر أكتب في التطبيق من هنا. جرّب تقفل النافذة وتفتحها تاني."; renderAssistant(); return; }
+      a.state = "done";
+      item.text = "اتضاف للمخزون " + wr.length + " صنف من الفاتورة ✓\n" + wr.map(function (x) { return x.name + " × " + x.qty; }).join("\n");
+      renderAssistant(); return;
+    }
+    if (a.type === "rx") {
+      if (!p) { a.note = "اختار العيان الأول من القايمة."; renderAssistant(); return; }
+      var mt = String(a.meds || "").trim();
+      if (!mt) { a.note = "مفيش أدوية مكتوبة."; renderAssistant(); return; }
+      if (unsureTxt(mt) || unsureTxt(a.diagnosis)) { a.note = "فيه كلام مش متأكد منه (؟). صلّحه قبل الحفظ."; renderAssistant(); return; }
+      if (!/^\d{4}-\d{2}-\d{2}$/.test(String(a.date || ""))) { a.note = "التاريخ مش مظبوط."; renderAssistant(); return; }
+      if (!writeRecord("rxs", { id: newId(), patientId: p.id, date: a.date, diagnosis: String(a.diagnosis || "").trim(), meds: mt, note: String(a.rnote || "").trim(), src: "photo" })) { a.note = "مش قادر أكتب في التطبيق من هنا. جرّب تقفل النافذة وتفتحها تاني."; renderAssistant(); return; }
+      a.state = "done";
+      item.text = "اتحفظت الروشتة في ملف " + p.name + " بتاريخ " + arabicDate(a.date) + " ✓";
+      renderAssistant(); return;
+    }
+    if (!p && a.type !== "exp") { a.note = "اختار العيان الأول من القايمة."; renderAssistant(); return; }
+    if (a.type === "exp") {
+      var ea = num(a.amount);
+      if (!(ea > 0)) { a.note = "اكتب المبلغ الأول."; renderAssistant(); return; }
+      if (!/^\d{4}-\d{2}-\d{2}$/.test(String(a.date || ""))) { a.note = "التاريخ مش مظبوط."; renderAssistant(); return; }
+      if (!writeRecord("expenses", { id: newId(), category: a.category || "أخرى", desc: String(a.desc || "").trim(), amount: ea, date: a.date })) {
+        a.note = "مش قادر أكتب في التطبيق من هنا. جرّب تقفل النافذة وتفتحها تاني.";
+        renderAssistant(); return;
+      }
+      a.state = "done";
+      item.text = "اتسجل مصروف " + money(ea) + " (" + (a.category || "أخرى") + (a.desc ? " - " + a.desc : "") + ") بتاريخ " + arabicDate(a.date) + " ✓";
+    } else if (a.type === "case") {
+      var cp = num(a.price != null ? a.price : a.amount);
+      if (!String(a.treatment || "").trim()) { a.note = "اكتب اسم العلاج."; renderAssistant(); return; }
+      if (!(cp > 0)) { a.note = "اكتب السعر الأول."; renderAssistant(); return; }
+      if (!/^\d{4}-\d{2}-\d{2}$/.test(String(a.date || ""))) { a.note = "التاريخ مش مظبوط."; renderAssistant(); return; }
+      if (!writeRecord("cases", { id: newId(), patientId: p.id, date: a.date, treatment: String(a.treatment).trim(), price: cp, labFee: 0, labName: "", materialsCost: 0, note: "من المساعد", teeth: a.teeth || [], canals: {} })) {
+        a.note = "مش قادر أكتب في التطبيق من هنا. جرّب تقفل النافذة وتفتحها تاني.";
+        renderAssistant(); return;
+      }
+      a.state = "done";
+      item.text = "اتسجل علاج «" + String(a.treatment).trim() + "» لـ " + p.name + " بسعر " + money(cp) + " بتاريخ " + arabicDate(a.date) + ((a.teeth || []).length ? " (سن " + a.teeth.join("، ") + ")" : "") + " ✓" +
+        "\nالدفعات ماتسجلتش. لو دفع قولّي «سجل دفعة».";
+    } else if (a.type === "appt") {
       if (!/^\d{4}-\d{2}-\d{2}$/.test(String(a.date || ""))) { a.note = "التاريخ مش مظبوط."; renderAssistant(); return; }
       if (!/^\d{2}:\d{2}$/.test(String(a.time || ""))) { a.note = "الساعة مش مظبوطة."; renderAssistant(); return; }
       if (!writeRecord("appointments", { id: newId(), patientId: p.id, date: a.date, time: a.time, note: "من المساعد" })) {
