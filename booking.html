@@ -26,6 +26,9 @@ body{margin:0;font-family:'Cairo','Segoe UI',Tahoma,sans-serif;background:#E9F3F
 .chip small{display:block;font-weight:600;font-size:12px;color:#5E7B82}
 .chip.on{background:#0F8B8D;border-color:#0F8B8D;color:#fff}
 .chip.on small{color:#E1F4F3}
+.chip.full{border-style:dashed;background:#F6F9F8;color:#5E7B82}
+.chip.full small{color:#B9700F}
+.chip.full.on{background:#5E7B82;border-color:#5E7B82;color:#fff}
 label{display:block;font-size:13px;font-weight:700;margin:10px 0 4px;color:#35545C}
 input,select,textarea{width:100%;border:1.5px solid #D3E2E1;border-radius:14px;padding:12px 14px;font-size:16px;background:#fff;font-family:inherit;color:#10303A}
 input:focus,select:focus,textarea:focus{outline:none;border-color:#0F8B8D;box-shadow:0 0 0 3px rgba(15,139,141,.15)}
@@ -85,30 +88,63 @@ function slotsFor(date){
  var out=[],a=mins(FROM),b=mins(TO),now=new Date(),isToday=ymd(now)===ymd(date),nm=now.getHours()*60+now.getMinutes()+30;
  for(var m=a;m+SLOT<=b;m+=SLOT){if(isToday&&m<nm)continue;out.push(hhmm(m))}
  return out}
+/* الأوقات المشغولة: تاريخ + وقت بس، من غير أي بيانات عيانين. */
+var AVAIL={},availState="wait";
+function loadAvail(){
+ var c=window.CX_FB||{};
+ if(!c.projectId||!c.apiKey){availState="off";return Promise.resolve()}
+ var u="https://firestore.googleapis.com/v1/projects/"+encodeURIComponent(c.projectId)+"/databases/(default)/documents/avail/all?key="+encodeURIComponent(c.apiKey);
+ return fetch(u,{cache:"no-store"}).then(function(r){if(!r.ok)throw new Error("x");return r.json()}).then(function(j){
+  var sv=j&&j.fields&&j.fields.j&&j.fields.j.stringValue,o={};
+  if(sv){try{o=JSON.parse(sv)||{}}catch(e){o={}}}
+  AVAIL=o||{};availState="ok";
+ }).catch(function(){availState="err"})}
+function isBusy(date,t){
+ var a=AVAIL[ymd(date)]||[],m0=mins(t);
+ for(var i=0;i<a.length;i++){var x=mins(String(a[i]));if(!isNaN(x)&&x>=m0&&x<m0+SLOT)return true}
+ return false}
+function freeSlots(date){return slotsFor(date).filter(function(t){return !isBusy(date,t)})}
 var elDays=document.getElementById("days"),elSlots=document.getElementById("slots");
 var selDate=null,selTime=null;
 var list=[];
 for(var i=0;i<=HOR;i++){var d=new Date();d.setHours(12,0,0,0);d.setDate(d.getDate()+i);if(days.indexOf(d.getDay())>=0&&slotsFor(d).length)list.push(d)}
 function show(id,on){document.getElementById(id).classList[on?"remove":"add"]("hide")}
 function mk(cls,html){var b=document.createElement("button");b.type="button";b.className=cls;b.innerHTML=html;return b}
-if(!list.length){document.getElementById("dayNote").textContent="مفيش أيام متاحة في الفترة الجاية. كلّم العيادة على واتساب."}
-else{document.getElementById("dayNote").textContent="الأيام اللي فيها مواعيد خلال "+HOR+" يوم."}
-list.forEach(function(d){
- var b=mk("chip",WD[d.getDay()]+"<small>"+d.getDate()+" "+MN[d.getMonth()]+"</small>");
- b.onclick=function(){
-  selDate=d;selTime=null;
-  Array.prototype.forEach.call(elDays.children,function(x){x.classList.remove("on")});b.classList.add("on");
-  elSlots.innerHTML="";
-  slotsFor(d).forEach(function(t){var s=mk("chip",t12(t));s.onclick=function(){
-   selTime=t;Array.prototype.forEach.call(elSlots.children,function(x){x.classList.remove("on")});s.classList.add("on");
-   document.getElementById("sum").textContent="📅 "+WD[d.getDay()]+" "+d.getDate()+" "+MN[d.getMonth()]+" - الساعة "+t12(t);
-   show("formCard",true);document.getElementById("err").textContent="";
-   setTimeout(function(){document.getElementById("formCard").scrollIntoView({behavior:"smooth",block:"start"})},50)};
-   elSlots.appendChild(s)});
-  document.getElementById("slotNote").textContent="كل ميعاد "+SLOT+" دقيقة.";
-  show("slotCard",true);show("formCard",false);
-  setTimeout(function(){document.getElementById("slotCard").scrollIntoView({behavior:"smooth",block:"start"})},50)};
- elDays.appendChild(b)});
+function fullNote(){
+ var p=document.getElementById("slotNote");p.textContent="";
+ p.appendChild(document.createTextNode("اليوم ده كامل. اختار يوم تاني، أو كلّمنا على واتساب "));
+ var a=document.createElement("a");a.href="https://wa.me/"+CLINIC_WA;a.target="_blank";a.rel="noopener";a.textContent="من هنا";p.appendChild(a);
+ p.appendChild(document.createTextNode("."))}
+function pickDay(d,b){
+ selDate=d;selTime=null;
+ Array.prototype.forEach.call(elDays.children,function(x){x.classList.remove("on")});b.classList.add("on");
+ elSlots.innerHTML="";
+ var free=freeSlots(d);
+ free.forEach(function(t){var s=mk("chip",t12(t));s.onclick=function(){
+  selTime=t;Array.prototype.forEach.call(elSlots.children,function(x){x.classList.remove("on")});s.classList.add("on");
+  document.getElementById("sum").textContent="📅 "+WD[d.getDay()]+" "+d.getDate()+" "+MN[d.getMonth()]+" - الساعة "+t12(t)+" (طلب)";
+  show("formCard",true);document.getElementById("err").textContent="";
+  setTimeout(function(){document.getElementById("formCard").scrollIntoView({behavior:"smooth",block:"start"})},50)};
+  elSlots.appendChild(s)});
+ if(free.length)document.getElementById("slotNote").textContent="كل ميعاد "+SLOT+" دقيقة. دي الأوقات الفاضية بس، واللي تختاره طلب لحد ما الدكتور يأكده.";
+ else fullNote();
+ show("slotCard",true);show("formCard",false);
+ setTimeout(function(){document.getElementById("slotCard").scrollIntoView({behavior:"smooth",block:"start"})},50)}
+function renderDays(){
+ var note=document.getElementById("dayNote");
+ if(!list.length){note.textContent="مفيش أيام متاحة في الفترة الجاية. كلّم العيادة على واتساب.";return}
+ note.textContent=(availState==="ok")
+  ?"الأيام اللي فيها مواعيد خلال "+HOR+" يوم. الأوقات المشغولة مش بتظهر."
+  :"الأيام اللي فيها مواعيد خلال "+HOR+" يوم. مقدرناش نتأكد من الأوقات المشغولة دلوقتي، فلو الوقت مش فاضي الدكتور هيرد عليك بميعاد تاني.";
+ list.forEach(function(d){
+  var free=freeSlots(d).length,isFull=!free;
+  var b=mk("chip"+(isFull?" full":""),WD[d.getDay()]+"<small>"+(isFull?"كامل · ":"")+d.getDate()+" "+MN[d.getMonth()]+"</small>");
+  b.onclick=function(){pickDay(d,b)};
+  elDays.appendChild(b)})}
+document.getElementById("dayNote").textContent="بيحمّل المواعيد...";
+Promise.race([loadAvail(),new Promise(function(r){setTimeout(r,6000)})]).then(function(){
+ if(availState==="wait")availState="err";
+ renderDays()});
 var rs=document.getElementById("rs");
 rs.onchange=function(){show("otherBox",rs.value==="أخرى")};
 function normPhone(raw){
