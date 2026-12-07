@@ -97,7 +97,9 @@ function loadAvail(){
  return fetch(u,{cache:"no-store"}).then(function(r){if(!r.ok)throw new Error("x");return r.json()}).then(function(j){
   var sv=j&&j.fields&&j.fields.j&&j.fields.j.stringValue,o={};
   if(sv){try{o=JSON.parse(sv)||{}}catch(e){o={}}}
-  AVAIL=o||{};availState="ok";
+  AVAIL=o||{};
+  /* خريطة فاضية معناها إننا مش عارفين الأوقات المشغولة، مش إن اليوم كله فاضي */
+  availState=Object.keys(AVAIL).length?"ok":"empty";
  }).catch(function(){availState="err"})}
 function isBusy(date,t){
  var a=AVAIL[ymd(date)]||[],m0=mins(t);
@@ -126,7 +128,9 @@ function pickDay(d,b){
   show("formCard",true);document.getElementById("err").textContent="";
   setTimeout(function(){document.getElementById("formCard").scrollIntoView({behavior:"smooth",block:"start"})},50)};
   elSlots.appendChild(s)});
- if(free.length)document.getElementById("slotNote").textContent="كل ميعاد "+SLOT+" دقيقة. دي الأوقات الفاضية بس، واللي تختاره طلب لحد ما الدكتور يأكده.";
+ if(free.length)document.getElementById("slotNote").textContent=(availState==="ok")
+  ?"كل ميعاد "+SLOT+" دقيقة. دي الأوقات الفاضية بس، واللي تختاره طلب لحد ما الدكتور يأكده."
+  :"كل ميعاد "+SLOT+" دقيقة. مقدرناش نتأكد إن الأوقات دي فاضية، فاختار اللي يناسبك والدكتور يأكدلك الميعاد.";
  else fullNote();
  show("slotCard",true);show("formCard",false);
  setTimeout(function(){document.getElementById("slotCard").scrollIntoView({behavior:"smooth",block:"start"})},50)}
@@ -135,7 +139,7 @@ function renderDays(){
  if(!list.length){note.textContent="مفيش أيام متاحة في الفترة الجاية. كلّم العيادة على واتساب.";return}
  note.textContent=(availState==="ok")
   ?"الأيام اللي فيها مواعيد خلال "+HOR+" يوم. الأوقات المشغولة مش بتظهر."
-  :"الأيام اللي فيها مواعيد خلال "+HOR+" يوم. مقدرناش نتأكد من الأوقات المشغولة دلوقتي، فلو الوقت مش فاضي الدكتور هيرد عليك بميعاد تاني.";
+  :"الأيام اللي فيها مواعيد خلال "+HOR+" يوم. مقدرناش نتأكد من الأوقات المشغولة دلوقتي، فممكن يطلع الوقت اللي تختاره مشغول - الدكتور هيرد عليك ويأكدلك ميعاد تاني.";
  list.forEach(function(d){
   var free=freeSlots(d).length,isFull=!free;
   var b=mk("chip"+(isFull?" full":""),WD[d.getDay()]+"<small>"+(isFull?"كامل · ":"")+d.getDate()+" "+MN[d.getMonth()]+"</small>");
