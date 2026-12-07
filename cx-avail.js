@@ -30,8 +30,8 @@
     appts.forEach(function (a) {
       if (!a || a.done) return;
       var dt = String(a.date || "").slice(0, 10), t = String(a.time || "");
-      if (!/^d{4}-d{2}-d{2}$/.test(dt) || dt < today || dt > limS) return;
-      if (!/^([01]d|2[0-3]):[0-5]d$/.test(t)) return;
+      if (!/^\d{4}-\d{2}-\d{2}$/.test(dt) || dt < today || dt > limS) return;
+      if (!/^([01]\d|2[0-3]):[0-5]\d$/.test(t)) return;
       var arr = out[dt] || (out[dt] = []);
       if (arr.indexOf(t) < 0) arr.push(t);
     });
