@@ -77,6 +77,28 @@
     for (var i = 0; i < ps.length; i++) if (waPhone(ps[i].phone) === w) return ps[i];
     return null;
   }
+  /* منع تكرار العيان: نقارن التليفون بعد التنظيف، ولو مفيش تليفون نقارن الاسم */
+  function localPhone(ph) {
+    var w = waPhone(ph);
+    return (w.indexOf("20") === 0 && w.length === 12) ? "0" + w.slice(2) : w;
+  }
+  function nname(x) {
+    return String(x || "").replace(/[\u064B-\u0652\u0640]/g, "").replace(/[\u0623\u0625\u0622\u0671]/g, "\u0627")
+      .replace(/\u0649/g, "\u064A").replace(/\u0629/g, "\u0647")
+      .replace(/[^\u0621-\u064A0-9a-zA-Z]/g, "").toLowerCase();
+  }
+  function similarPatients(r) {
+    var ps = D().patients || [], n = nname(r.name), out = [];
+    if (n.length < 3) return out;
+    for (var i = 0; i < ps.length; i++) {
+      var pn = nname(ps[i].name); if (pn.length < 3) continue;
+      var exact = pn === n;
+      var near = !exact && n.length >= 5 && pn.length >= 5 && (pn.indexOf(n) >= 0 || n.indexOf(pn) >= 0);
+      if (exact || near) out.push({ p: ps[i], exact: exact });
+    }
+    out.sort(function (a, b) { return (b.exact ? 1 : 0) - (a.exact ? 1 : 0); });
+    return out.slice(0, 6);
+  }
 
   /* ---------------------------- استقبال الطلبات ---------------------------- */
   function cleanReq(o, src) {
@@ -167,7 +189,7 @@
     + ".cxbk-day.on{background:#0F8B8D;border-color:#0F8B8D;color:#fff}";
   function injectCSS() { if (document.getElementById("cxbk-css")) return; var s = document.createElement("style"); s.id = "cxbk-css"; s.textContent = CSS; document.head.appendChild(s); }
 
-  var sheet = null, bodyEl = null, tabsEl = null, view = "requests", editId = null, rejectId = null, pasteMsg = "", justAccepted = {};
+  var sheet = null, bodyEl = null, tabsEl = null, view = "requests", editId = null, rejectId = null, pasteMsg = "", justAccepted = {}, linkPick = {};
 
   function refreshBadge() { if (sheet) render(); }
   function btn(txt, cls, fn) { var b = $("button", "cxbk-b" + (cls ? " " + cls : ""), txt); b.type = "button"; b.onclick = fn; return b; }
@@ -187,15 +209,29 @@
     return (d.appointments || []).filter(function (a) { return a.date === r.date && a.time === r.time && !a.done; })
       .map(function (a) { var p = patById(a.patientId); return p ? p.name : ""; }).filter(Boolean);
   }
-  function accept(r) {
-    var pat = patByPhone(r.phone), pid = pat ? pat.id : newId(), aid = newId();
+  function accept(r, pid) {
+    if (r.status !== "pending") return;
+    var aid = newId(), linked = "";
     upd(function (d) {
-      if (!pat) d.patients = [{ id: pid, name: r.name, phone: r.phone, createdAt: ymd(new Date()) }].concat(d.patients || []);
-      d.appointments = (d.appointments || []).concat([{ id: aid, patientId: pid, date: r.date, time: r.time, note: "حجز أونلاين: " + r.reason + (r.note ? " - " + r.note : "") }]);
-      d.bookReqs = (d.bookReqs || []).map(function (x) { return x.id === r.id ? Object.assign({}, x, { status: "accepted", apptId: aid, patientId: pid, decided: new Date().toISOString() }) : x; });
+      var cur = null; (d.bookReqs || []).forEach(function (x) { if (x.id === r.id) cur = x; });
+      if (cur && cur.status === "accepted" && cur.apptId) return; /* اتضرب مرتين: مفيش حاجة تتكرر */
+      var ps = d.patients || [], want = pid || "", i;
+      if (!want) {
+        var w = waPhone(r.phone), same = null;
+        if (w) for (i = 0; i < ps.length; i++) if (waPhone(ps[i].phone) === w) { same = ps[i]; break; }
+        if (same) want = same.id;
+      }
+      for (i = 0; i < ps.length; i++) if (ps[i].id === want) { linked = want; break; }
+      if (!linked) {
+        linked = newId();
+        d.patients = [{ id: linked, name: r.name, phone: localPhone(r.phone), source: "حجز أونلاين", createdAt: ymd(new Date()) }].concat(ps);
+      }
+      d.appointments = (d.appointments || []).concat([{ id: aid, patientId: linked, date: r.date, time: r.time, note: "حجز أونلاين: " + r.reason + (r.note ? " - " + r.note : "") }]);
+      d.bookReqs = (d.bookReqs || []).map(function (x) { return x.id === r.id ? Object.assign({}, x, { status: "accepted", apptId: aid, patientId: linked, decided: new Date().toISOString() }) : x; });
     });
     fsMark(r.id, "accepted");
     justAccepted[r.id] = 1;
+    delete linkPick[r.id];
     render();
   }
   function reject(r) {
@@ -226,6 +262,29 @@
     c.appendChild(row);
     return c;
   }
+  function linkBox(r, pick) {
+    var byPh = patByPhone(r.phone);
+    if (byPh) {
+      var p = $("p", "cxbk-m", "🔗 هيرتبط بالعيان: " + byPh.name + " (نفس التليفون)");
+      p.style.fontWeight = "800"; pick.id = byPh.id; return p;
+    }
+    var sims = similarPatients(r);
+    if (!sims.length) return null;
+    var box = $("div", "");
+    box.appendChild($("p", "cxbk-w", "⚠️ فيه عيان بنفس الاسم قبل كده. اختار عشان مايتعملش عيان مكرر:"));
+    var sel = $("select", "cxbk-in");
+    var o0 = $("option", "", "➕ عيان جديد"); o0.value = ""; sel.appendChild(o0);
+    sims.forEach(function (s2) {
+      var o = $("option", "", s2.p.name + (s2.p.phone ? " · " + s2.p.phone : ""));
+      o.value = s2.p.id; sel.appendChild(o);
+    });
+    var first = sims[0];
+    sel.value = (linkPick[r.id] !== undefined) ? linkPick[r.id] : (first.exact ? first.p.id : "");
+    pick.id = sel.value;
+    sel.onchange = function () { linkPick[r.id] = sel.value; pick.id = sel.value; };
+    box.appendChild(sel);
+    return box;
+  }
   function renderReq(r) {
     if (editId === r.id && r.status === "pending") return renderEdit(r);
     var c = $("div", "cxbk-card");
@@ -237,7 +296,10 @@
     c.appendChild($("p", "cxbk-m", "📅 " + dlabel(r.date) + " - " + t12(r.time)));
     c.appendChild($("p", "cxbk-m", "🦷 " + r.reason + (r.note ? " - " + r.note : "") + (r.edited ? " (معدّل)" : "")));
     var row = $("div", "cxbk-row");
+    var pick = { id: "" };
     if (r.status === "pending") {
+      var lb = linkBox(r, pick);
+      if (lb) c.appendChild(lb);
       var cl = clashOf(r);
       if (cl.length) c.appendChild($("p", "cxbk-w", "⚠️ فيه موعد في نفس الساعة: " + cl.join("، ")));
       if (!settings().days.some(function (x) { var d = parseD(r.date); return d && d.getDay() === x; })) c.appendChild($("p", "cxbk-w", "⚠️ اليوم ده خارج أيام الشغل في الإعدادات."));
@@ -246,11 +308,13 @@
         row.appendChild(btn("أيوه ارفض", "d", function () { reject(r); }));
         row.appendChild(btn("لأ", "", function () { rejectId = null; render(); }));
       } else {
-        row.appendChild(btn("✅ قبول", "g", function () { accept(r); }));
+        row.appendChild(btn("✅ قبول", "g", function () { if (pick.busy) return; pick.busy = 1; accept(r, pick.id); }));
         row.appendChild(btn("✏️ تعديل", "", function () { editId = r.id; render(); }));
         row.appendChild(btn("❌ رفض", "d", function () { rejectId = r.id; render(); }));
       }
     } else if (r.status === "accepted") {
+      var lp = r.patientId ? patById(r.patientId) : null;
+      if (lp) { var pl = $("p", "cxbk-m", "🔗 العيان: " + lp.name); pl.style.fontWeight = "800"; c.appendChild(pl); }
       row.appendChild(btn("📲 ابعت التأكيد واتساب", "p", function () { openWA(r.phone, confirmText(r)); }));
       if (justAccepted[r.id]) c.appendChild($("p", "cxbk-m", "الموعد اتضاف في المواعيد. التأكيد جاهز، اضغط وابعته."));
     } else {
