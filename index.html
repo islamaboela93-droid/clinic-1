@@ -2,7 +2,7 @@
 <html lang="ar" dir="rtl">
 <head>
 <meta charset="utf-8">
-<meta name="cx-build" content="2026-12-09-c36-perio">
+<meta name="cx-build" content="2026-12-09-c38-perio-default">
 <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
 <meta name="theme-color" content="#10303A">
 <title>برنامج العيادة</title>
@@ -764,7 +764,7 @@ function CxToothDraw(n,s,sel,big){var h=E.createElement,sh=CxToothShape(n),q=Mat
 function CxChart(props){
  var h=E.createElement,p=props.patient,list=p.toothStatus||[];
  var r1=E.useState(null),sel=r1[0],setSel=r1[1],r2=E.useState(false),bb=r2[0],sb=r2[1],r3=E.useState(""),st=r3[0],setSt=r3[1],r4=E.useState(""),nt=r4[0],setNt=r4[1];
- var r5=E.useState("chart"),tab=r5[0],setTab=r5[1],r6=E.useState(""),sf=r6[0],setSf=r6[1],r7=E.useState([]),dxs=r7[0],setDxs=r7[1],r8=E.useState(""),ty=r8[0],setTy=r8[1];
+ var r5=E.useState("perio"),tab=r5[0],setTab=r5[1],r6=E.useState(""),sf=r6[0],setSf=r6[1],r7=E.useState([]),dxs=r7[0],setDxs=r7[1],r8=E.useState(""),ty=r8[0],setTy=r8[1];
  var r9=E.useState("all"),pre=r9[0],setPre=r9[1],r10=E.useState(""),dFrom=r10[0],setFrom=r10[1],r11=E.useState(""),dTo=r11[0],setTo=r11[1];
  var map={};list.forEach(function(x){if(x&&x.n!=null)map[x.n]=x});
  var hist={};(props.cases||[]).forEach(function(c){(c.teeth||[]).forEach(function(t){hist[t]=1})});(props.plans||[]).forEach(function(c){(c.teeth||[]).forEach(function(t){hist[t]=1})});
@@ -953,6 +953,8 @@ function CxPerio(props){
  if(i>visits.length-1)i=visits.length-1;
  if(i<0)i=visits.length?0:-1;
  var cur=i>=0?visits[i]:null;
+ var isNew=i<0;
+ if(!cur)cur={d:Ba(),teeth:{}};
  var r2=E.useState(null),sel=r2[0],setSel=r2[1];
  var r3=E.useState(null),draft=r3[0],setDraft=r3[1];
  var rf=E.useRef(null);
@@ -967,7 +969,7 @@ function CxPerio(props){
   var any=((draft.pd||[]).concat(draft.gm||[],draft.bl||[],draft.pl||[])).some(function(x){return +x})||+draft.fur||+draft.mob;
   var c0=curLive();
   var had=c0&&c0.teeth&&c0.teeth[sel.n]&&c0.teeth[sel.n][sel.v];
-  if(any||had)apply(CxPSet(base(),i,sel.n,sel.v,draft));
+  if(any||had){if(isNew){apply(CxPSet([{d:Ba(),teeth:{}}],0,sel.n,sel.v,draft));setIdx(0)}else apply(CxPSet(base(),i,sel.n,sel.v,draft))}
  };
  var openCell=function(n,v,s){
   if(sel&&draft)commitDraft();
@@ -978,9 +980,9 @@ function CxPerio(props){
   setSel(null);setDraft(null);
  };
  var addVisit=function(){var next=base().concat([{d:Ba(),teeth:{}}]);apply(next);setIdx(next.length-1)};
- var setDate=function(v){if(!cur)return;apply(base().map(function(vv,k){return k===i?Object.assign({},vv,{d:v}):vv}))};
+ var setDate=function(v){if(!cur||isNew)return;apply(base().map(function(vv,k){return k===i?Object.assign({},vv,{d:v}):vv}))};
  var delVisit=function(){
-  if(!cur)return;
+  if(!cur||isNew)return;
   if(!window.confirm("تحذف فحص "+(cur.d?CxFmtD(cur.d):"الزيارة")+"؟ الأرقام اللي فيه هتتمسح."))return;
   var next=base().filter(function(vv,k){return k!==i});apply(next);setIdx(Math.max(0,next.length-1));
  };
@@ -1041,24 +1043,20 @@ function CxPerio(props){
   h("div",{className:"flex flex-wrap gap-2 mb-2"},
    visits.map(function(vv,k){return h("button",{key:k,type:"button","data-cx":"perio-visit-"+k,onClick:function(){setIdx(k)},className:"chip"+(k===i?" on":""),style:{fontSize:12}},vv.d?CxFmtD(vv.d):"زيارة")}),
    h("button",{type:"button","data-cx":"perio-new",className:"chip",style:{fontSize:12},onClick:addVisit},"＋ زيارة جديدة")),
-  cur&&h("div",{className:"flex gap-2 mb-2",style:{alignItems:"flex-end"}},
+  !isNew&&h("div",{className:"flex gap-2 mb-2",style:{alignItems:"flex-end"}},
    h("label",{style:{flex:1,fontSize:12}},"تاريخ الفحص",
     h("input",{type:"date",className:"inp","data-cx":"perio-date",value:cur.d||"",onChange:function(e){setDate(e.target.value)}})),
    h("button",{type:"button",className:"btn btn-soft","data-cx":"perio-del",style:{fontSize:12,padding:"8px 10px"},onClick:delVisit},"حذف")));
  var body;
- if(!cur){
-  body=h("div",{style:{padding:"14px 4px",textAlign:"center"}},
-   h("p",{className:"font-bold",style:{marginBottom:6}},"مفيش فحص ثلثة مسجّل لـ"+p.name),
-   h("p",{className:"text-sm muted",style:{marginBottom:10}},"اضغط زيارة جديدة وابدأ تدخّل الأرقام"),
-   h("button",{type:"button",className:"btn btn-primary","data-cx":"perio-new2",onClick:addVisit},"＋ زيارة جديدة"));
- } else {
+ {
   body=h("div",null,
+   isNew&&h("div",{style:{background:"#FFF6E5",border:"1px solid #F0D9A8",borderRadius:8,padding:"7px 9px",marginBottom:8,fontSize:12,color:"#7A5200",textAlign:"start"}},"لسه مفيش فحص ثلثة مسجّل لـ"+p.name+" — دوس على أي خانة أو على السن، وأول رقم تدخّله هيتعمل بيه فحص بتاريخ النهارده."),
    h("p",{className:"text-sm muted",style:{marginBottom:6}},"دوس على أي خانة أو على السن نفسه تدخّل الأرقام. PD = عمق الجيب (مم) · GM = انحسار اللثة (مم) · أحمر = جيب 6+ · برتقالي = 4–5."),
    archBlock(CX_PA[0],"علوي"),archBlock(CX_PA[1],"سفلي"),
    h("div",{"data-cx":"perio-summary",style:{display:"flex",flexWrap:"wrap",alignItems:"center",marginTop:8,background:"#EAF2F8",border:"1px solid #D9E6F0",borderRadius:6,padding:"7px 8px",fontSize:12,color:"#1F3A40",direction:"ltr"}},
     [["Bleeding",st.bl.toFixed(0)+"%"],["Plaque",st.pl.toFixed(0)+"%"],["Mean Attachment Level",st.cal.toFixed(1)+" mm"],["Mean Probing Depth",st.pd.toFixed(1)+" mm"]].map(function(r,k){
      return h("div",{key:k,style:{flex:"1 1 150px",padding:"2px 6px",whiteSpace:"nowrap"}},r[0]+": "+r[1])})),
-   h("p",{className:"text-sm muted",style:{marginTop:6}},"الأرقام محفوظة مع زيارة بتاريخ "+CxFmtD(cur.d)+" وبتترجع لوحدها لما تفتح الملف."));
+   !isNew&&h("p",{className:"text-sm muted",style:{marginTop:6}},"الأرقام محفوظة مع زيارة بتاريخ "+CxFmtD(cur.d)+" وبتترجع لوحدها لما تفتح الملف."));
  }
  var sheet=null;
  if(sel&&draft){
