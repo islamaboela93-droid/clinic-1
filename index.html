@@ -2,7 +2,7 @@
 <html lang="ar" dir="rtl">
 <head>
 <meta charset="utf-8">
-<meta name="cx-build" content="2026-12-09-c41-implstock">
+<meta name="cx-build" content="2026-12-10-c42-implstock">
 <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
 <meta name="theme-color" content="#10303A">
 <title>برنامج العيادة</title>
@@ -2699,20 +2699,48 @@ function CxImplStock(props){
  var h=E.createElement,data=props.data,setData=props.setData;
  var e1=E.useState(null),edit=e1[0],setEdit=e1[1];
  var e2=E.useState(false),adding=e2[0],setAdding=e2[1];
+ var e3=E.useState(null),askDel=e3[0],setAskDel=e3[1];
+ var e4=E.useState(null),undo=e4[0],setUndo=e4[1];
  var items=CxImplList(data),placed=(data.implPlaced||[]).slice().reverse();
- var write=function(arr,log){setData(function(k){var o=Object.assign({},k);o.implStock=arr;if(log)o.implPlaced=(k.implPlaced||[]).concat([log]);return o})};
+ var write=function(arr,log,dropId){
+   setData(function(k){
+     var o=Object.assign({},k);o.implStock=arr;
+     if(log)o.implPlaced=(k.implPlaced||[]).concat([log]);
+     else if(dropId)o.implPlaced=(k.implPlaced||[]).filter(function(x){return x.id!==dropId});
+     return o});
+ };
  var bump=function(it,d){write(items.map(function(x){return x.id===it.id?Object.assign({},x,{qty:Math.max(0,(+x.qty||0)+d)}):x}))};
  var place=function(it){
    if((+it.qty||0)<=0){CxToast("الصنف ده خلص — زوّد العدد الأول.");return}
-   if(!window.confirm("تأكد إن زرعة "+it.brand+" "+CxImplSize(it)+" اتزرعت؟ هتنزل من المخزون."))return;
-   write(items.map(function(x){return x.id===it.id?Object.assign({},x,{qty:Math.max(0,(+x.qty||0)-1)}):x}),{id:Ol(),brand:it.brand,size:CxImplSize(it),ref:it.ref||"",lot:it.lot||"",d:Ba()});
-   CxToast("اتسجلت: زرعة اتزرعت ✓");
+   var lg={id:Ol(),brand:it.brand,size:CxImplSize(it),ref:it.ref||"",lot:it.lot||"",d:Ba()};
+   write(items.map(function(x){return x.id===it.id?Object.assign({},x,{qty:Math.max(0,(+x.qty||0)-1)}):x}),lg);
+   setAskDel(null);setUndo({t:"place",item:it,logId:lg.id});
+   CxToast("اتسجلت: زرعة اتزرعت ✓ — لو غلط دوس رجّع");
  };
- var del=function(it){if(!window.confirm("تمسح الصنف ده من مخزون الزرعات؟"))return;write(items.filter(function(x){return x.id!==it.id}))};
+ var ask=function(it){setAskDel(it.id)};
+ var doDel=function(it){
+   var idx=-1;
+   for(var i=0;i<items.length;i++){if(items[i].id===it.id){idx=i;break}}
+   write(items.filter(function(x){return x.id!==it.id}));
+   setAskDel(null);setUndo({t:"del",item:it,idx:idx});
+   CxToast("اتمسح ✓ — لو مش قاصد دوس رجّع");
+ };
+ var undoLast=function(){
+   if(!undo)return;
+   if(undo.t==="del"){
+     var arr=items.slice(),has=false;
+     for(var i=0;i<arr.length;i++){if(arr[i].id===undo.item.id)has=true}
+     if(!has){var at=undo.idx==null?arr.length:Math.max(0,Math.min(undo.idx,arr.length));arr.splice(at,0,undo.item)}
+     write(arr);
+   }else{
+     write(items.map(function(x){return x.id===undo.item.id?Object.assign({},x,{qty:(+x.qty||0)+1}):x}),null,undo.logId);
+   }
+   setUndo(null);CxToast("رجّع ✓");
+ };
  var saveItem=function(o){
    var arr=items.slice();
    if(o.id){arr=arr.map(function(x){return x.id===o.id?o:x})}else{o.id=Ol();arr.push(o)}
-   write(arr);setEdit(null);setAdding(false);CxToast("اتحفظ ✓");
+   write(arr);setEdit(null);setAdding(false);setAskDel(null);CxToast("اتحفظ ✓");
  };
  if(edit||adding)return h("div",null,
    h("p",{className:"font-bold",style:{marginBottom:8}},edit?"تعديل صنف":"صنف جديد"),
@@ -2720,25 +2748,32 @@ function CxImplStock(props){
  var groups={};items.forEach(function(x){(groups[x.brand]=groups[x.brand]||[]).push(x)});
  var brands=Object.keys(groups);
  var card=function(it){
-   var q=+it.qty||0;
-   return h("div",{key:it.id,"data-cx":"impl-item-"+it.id,style:{border:"1px solid #DCE7E6",borderRadius:14,padding:"10px 12px",marginBottom:8,background:q?"#fff":"#F7F9F9",opacity:q?1:.62}},
+   var q=+it.qty||0,asking=askDel===it.id;
+   return h("div",{key:it.id,"data-cx":"impl-item-"+it.id,style:{border:"1px solid "+(asking?"#E7B4AF":"#DCE7E6"),borderRadius:14,padding:"10px 12px",marginBottom:8,background:asking?"#FFF7F6":(q?"#fff":"#F7F9F9"),opacity:q?1:.62}},
     h("div",{style:{display:"flex",alignItems:"flex-start",gap:8}},
      h("div",{style:{flex:1}},
       h("p",{style:{fontWeight:800,fontSize:15,color:"#10303A"}},it.brand+"  "+CxImplSize(it)),
       h("p",{style:{fontSize:12,color:"#5E7B82",lineHeight:"18px"}},it.name||"",(it.ref?" · REF "+it.ref:""),(it.lot?" · LOT "+it.lot:""),(it.exp?" · ينتهي "+it.exp:"")),
       !it.dia&&h("p",{style:{fontSize:12,color:"#B9700F",fontWeight:700}},"المقاس مش مقروء — دوس تعديل واكتبه")),
      h("span",{style:{fontWeight:800,fontSize:14,color:q?"#1B7A43":"#98A0A5",background:q?"#E8F5EE":"#EEF2F2",borderRadius:10,padding:"4px 8px"}},"×"+q)),
+    asking?h("div",{"data-cx":"impl-delconfirm-"+it.id,style:{display:"flex",alignItems:"center",gap:6,marginTop:8,flexWrap:"wrap"}},
+      h("span",{style:{fontSize:13,fontWeight:800,color:"#B3362E"}},"تمسح الصنف ده من المخزون؟"),
+      h("button",{type:"button","data-cx":"impl-delyes-"+it.id,className:"chip",style:{fontWeight:800,color:"#fff",background:"#B3362E",border:"none"},onClick:function(){doDel(it)}},"نعم امسح"),
+      h("button",{type:"button","data-cx":"impl-delno-"+it.id,className:"chip",style:{fontWeight:800},onClick:function(){setAskDel(null)}},"لأ")):
     h("div",{style:{display:"flex",gap:6,marginTop:8,flexWrap:"wrap"}},
-     h("button",{type:"button","data-cx":"impl-place-"+it.id,className:"chip",style:{fontWeight:800,color:"#fff",background:q?"#0F8B8D":"#C3CFCF",border:"none"},onClick:function(){place(it)}},"اتزرعت"),
-     h("button",{type:"button",className:"chip",onClick:function(){bump(it,1)}},"＋"),
-     h("button",{type:"button",className:"chip",onClick:function(){bump(it,-1)}},"－"),
-     h("button",{type:"button",className:"chip",onClick:function(){setEdit(it)}},"تعديل"),
-     h("button",{type:"button",className:"chip",style:{color:"#B3362E"},onClick:function(){del(it)}},"مسح")));
+      h("button",{type:"button","data-cx":"impl-place-"+it.id,className:"chip",style:{fontWeight:800,color:"#fff",background:q?"#0F8B8D":"#C3CFCF",border:"none"},onClick:function(){place(it)}},"اتزرعت"),
+      h("button",{type:"button",className:"chip",onClick:function(){bump(it,1)}},"＋"),
+      h("button",{type:"button",className:"chip",onClick:function(){bump(it,-1)}},"－"),
+      h("button",{type:"button",className:"chip",onClick:function(){setAskDel(null);setEdit(it)}},"تعديل"),
+      h("button",{type:"button","data-cx":"impl-del-"+it.id,className:"chip",style:{color:"#B3362E"},onClick:function(){ask(it)}},"مسح")));
  };
  return h("div",{"data-cx":"implstock"},
   h("div",{style:{display:"flex",alignItems:"center",justifyContent:"space-between",marginBottom:10}},
    h("p",{className:"font-bold"},"متاح: "+CxImplAvail(data)+" زرعة"),
-   h("button",{type:"button",className:"chip","data-cx":"impl-add",onClick:function(){setAdding(true)}},"＋ إضافة صنف")),
+   h("button",{type:"button",className:"chip","data-cx":"impl-add",onClick:function(){setAdding(true);setAskDel(null)}},"＋ إضافة صنف")),
+  undo&&h("div",{"data-cx":"impl-undo-bar",style:{display:"flex",alignItems:"center",gap:8,background:"#FFF6E6",border:"1px solid #F0D9A8",borderRadius:12,padding:"8px 10px",marginBottom:10}},
+   h("span",{style:{flex:1,fontSize:13,fontWeight:700,color:"#7A5210"}},(undo.t==="del"?"اتمسح: ":"اتزرعت: ")+undo.item.brand+" "+CxImplSize(undo.item)),
+   h("button",{type:"button","data-cx":"impl-undo",className:"chip",style:{fontWeight:800,background:"#fff",border:"1px solid #F0D9A8",color:"#7A5210"},onClick:undoLast},"رجّع")),
   brands.map(function(b){return h("div",{key:b,style:{marginBottom:12}},
    h("p",{style:{fontSize:13,fontWeight:800,color:"#0F8B8D",marginBottom:6}},b),
    groups[b].map(card))}),
