@@ -2,7 +2,7 @@
 <html lang="ar" dir="rtl">
 <head>
 <meta charset="utf-8">
-<meta name="cx-build" content="2026-12-10-c45-stock-sync">
+<meta name="cx-build" content="2026-12-11-c46-implant-tooth">
 <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
 <meta name="theme-color" content="#10303A">
 <title>برنامج العيادة</title>
@@ -743,16 +743,33 @@ function CxToothShape(n){var x=+n,q=Math.floor(x/10),p=x%10,up=q===1||q===2||q==
  if(p===1)return CX_TD.ci;if(p===2)return CX_TD.cl;if(p===3)return CX_TD.cc;
  if(pri)return up?CX_TD.mu:CX_TD.ml;
  if(p===4)return up?CX_TD.p1:CX_TD.p2;if(p===5)return CX_TD.p2;return up?CX_TD.mu:CX_TD.ml}
+function CxImplantSvg(props){
+ var h=E.createElement,H=props.H,up=props.up;
+ var w=Math.round(H*0.42);
+ var th=[];
+ for(var y=44;y<=86;y+=7){th.push(h("path",{key:y,d:"M12 "+(y-3)+" L20 "+y+" L28 "+(y-3),stroke:"#5C6B6A",strokeWidth:2.2,fill:"none",strokeLinecap:"round",strokeLinejoin:"round"}))}
+ return h("svg",{"data-cx":"tooth-implant-svg",width:w,height:H,viewBox:"0 0 40 104",style:{display:"block",overflow:"visible",transform:up?"scaleY(-1)":"none"}},
+  h("path",{d:"M8 7 Q20 -4 32 7 L33.5 23 Q20 29 6.5 23 Z",fill:"#F4F7F8",stroke:"#77868B",strokeWidth:2,strokeLinejoin:"round"}),
+  h("path",{d:"M8 7 Q20 -4 32 7 L32 11 Q20 6 8 11 Z",fill:"#1B7A43",opacity:.9}),
+  h("rect",{x:14.5,y:25,width:11,height:9,rx:2,fill:"#CBD5D8",stroke:"#77868B",strokeWidth:1.6}),
+  h("path",{d:"M12 34 L28 34 L24.5 91 Q20 100 15.5 91 Z",fill:"#E3EAEC",stroke:"#6E7B80",strokeWidth:2,strokeLinejoin:"round"}),
+  th,
+  h("path",{d:"M12 34 L28 34",stroke:"#6E7B80",strokeWidth:2}));
+}
 function CxToothDraw(n,s,sel,big){
  var h=E.createElement,q=Math.floor(+n/10),pos=(+n)%10,up=(q===1||q===2||q===5||q===6),pri=(q>=5);
  var srcN=up?(pri?10+pos:20+pos):(q===4?10+pos:20+pos);
  var src=CX_TOOTH_IMG[srcN+"b"]||CX_TOOTH_IMG[srcN+"l"];
  var H=big?104:58, filt=s==="extracted"?"grayscale(1) opacity(.5)":(s==="missing"?"opacity(.22)":"none"), st=s?CxTsInfo(s):null;
+ if(s==="implant")return h("div",{"data-cx":"tooth-implant-"+n,style:{position:"relative",height:H+"px",display:"flex",alignItems:"center",justifyContent:"center"}},
+  src&&h("img",{src:src,alt:"",draggable:false,style:{height:H+"px",width:"auto",display:"block",pointerEvents:"none",filter:"grayscale(1)",opacity:.1,transform:up?"none":"scaleY(-1)"}}),
+  h("div",{style:{position:"absolute",top:0,left:0,right:0,bottom:0,display:"flex",alignItems:"center",justifyContent:"center"}},h(CxImplantSvg,{H:H,up:up})));
  if(!src)return h("div",{style:{height:H+"px"}});
  return h("div",{style:{position:"relative",height:H+"px",display:"flex",alignItems:"center",justifyContent:"center"}},
   h("img",{src:src,alt:"",draggable:false,style:{height:H+"px",width:"auto",display:"block",pointerEvents:"none",filter:filt,transform:up?"none":"scaleY(-1)"}}),
   st&&h("div",{style:{position:"absolute",top:0,left:0,right:0,bottom:0,background:st[2],opacity:s==="healthy"?.28:.5,WebkitMaskImage:"url("+src+")",WebkitMaskSize:"auto 100%",WebkitMaskPosition:"center",WebkitMaskRepeat:"no-repeat",maskImage:"url("+src+")",maskSize:"auto 100%",maskPosition:"center",maskRepeat:"no-repeat",transform:up?"none":"scaleY(-1)"}}),
-  st&&h("span",{style:{position:"absolute",bottom:0,left:"50%",marginLeft:"-8px",width:16,height:3,borderRadius:2,background:st[2],opacity:.85}}))}function CxChart(props){
+  st&&h("span",{style:{position:"absolute",bottom:0,left:"50%",marginLeft:"-8px",width:16,height:3,borderRadius:2,background:st[2],opacity:.85}}))}
+function CxChart(props){
  var h=E.createElement,p=props.patient,list=p.toothStatus||[];
  var r1=E.useState(null),sel=r1[0],setSel=r1[1],r2=E.useState(false),bb=r2[0],sb=r2[1],r3=E.useState(""),st=r3[0],setSt=r3[1],r4=E.useState(""),nt=r4[0],setNt=r4[1];
  var r5=E.useState("perio"),tab=r5[0],setTab=r5[1],r6=E.useState(""),sf=r6[0],setSf=r6[1],r7=E.useState([]),dxs=r7[0],setDxs=r7[1],r8=E.useState(""),ty=r8[0],setTy=r8[1];
