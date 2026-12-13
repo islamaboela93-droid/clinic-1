@@ -1,4 +1,4 @@
-const C="clinic-v49";
+const C="clinic-v50";
 const IDX="./index.html";
 const MARK=/<meta name="cx-build" content="/;
 const ASSETS=["./index.html","./manifest.webmanifest","./cx-config.js","./cx-sync.js","./cx-sync.js?v=28"];
