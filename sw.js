@@ -1,7 +1,7 @@
-const C="clinic-v48";
+const C="clinic-v49";
 const IDX="./index.html";
 const MARK=/<meta name="cx-build" content="/;
-const ASSETS=["./index.html","./manifest.webmanifest","./cx-config.js","./cx-sync.js","./cx-sync.js?v=27"];
+const ASSETS=["./index.html","./manifest.webmanifest","./cx-config.js","./cx-sync.js","./cx-sync.js?v=28"];
 const FALLBACK='<!doctype html><html lang="ar" dir="rtl"><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1"><title>عيادتي</title><body style="font-family:system-ui,sans-serif;background:#0E2B33;color:#fff;display:flex;flex-direction:column;justify-content:center;align-items:center;height:100vh;margin:0;gap:14px;padding:20px;text-align:center"><p style="font-size:19px;font-weight:800;margin:0">مفيش نت ومفيش نسخة محفوظة</p><p style="font-size:14px;opacity:.85;margin:0">افتح النت واضغط إعادة تحميل. بياناتك زي ما هي.</p><button onclick="location.replace(location.href.split(\'#\')[0].split(\'?\')[0]+\'?r=\'+Date.now())" style="padding:16px 26px;border:none;border-radius:14px;background:#0F8B8D;color:#fff;font-weight:800;font-size:16px">إعادة تحميل</button></body></html>';
 function isIndex(u){return u.pathname==="/"||u.pathname.endsWith("/index.html")}
 function goodHead(t){return MARK.test(t||"")}
