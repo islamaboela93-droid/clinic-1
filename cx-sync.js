@@ -263,25 +263,28 @@ window.addEventListener("cx-api",function(){api=window.__cxApi;boot();start()});
 window.addEventListener("online",function(){if(!booted)boot();else if(ready)doPush(api&&api.get?api.get():pend)});
 document.addEventListener("visibilitychange",function(){if(!document.hidden&&ready&&api&&api.get)doPush(api.get())});
 /* منطق المطابقة — دالة مستقلة عشان تتختبر لوحدها من غير شبكة */
-function verifyCore(data,srvMap,state,isReady,dirty){
+function verifyCore(data,srvMap,state,dirty){
  if(!data)return{ok:false,msg:"مفيش بيانات محلية لسه"};
  if(state==="login")return{ok:false,msg:"المزامنة محتاجة تسجيل دخول الأول — سجّل دخول وبعدها جرّب تاني."};
  if(state==="err")return{ok:false,msg:"المزامنة فيها مشكلة دلوقتي — راجع الشارة تحت وبعدها جرّب تاني."};
  if(state==="nocfg")return{ok:false,msg:"المزامنة مش متفعّلة على الجهاز ده."};
- if(!isReady||state!=="ok")return{ok:false,msg:"لسه بيزامن — استنى لحد ما الشارة تقول «✓ متزامن» وبعدها جرّب تاني."};
+ var recKeys=Object.keys(srvMap||{}).filter(function(d){return d!=="__meta"});
+ if(!recKeys.length)return{ok:false,msg:"لسه مفيش رد من السيرفر — اتأكد من النت واستنى ثانية وجرّب تاني."};
  var local={},missing=[],extra=[],pending=[];
  KEYS.forEach(function(k){(data[k]||[]).forEach(function(r){if(r&&r.id!=null)local[k+"__"+String(r.id)]=1})});
- Object.keys(srvMap||{}).forEach(function(d){if(d==="__meta")return;if(srvMap[d]===1&&!local[d])missing.push(d)});
+ recKeys.forEach(function(d){if(srvMap[d]===1&&!local[d])missing.push(d)});
  Object.keys(local).forEach(function(d){
   if(srvMap&&srvMap[d]===1)return;
   if(dirty&&dirty[d]!==undefined)pending.push(d);else extra.push(d)});
- var live=0;Object.keys(srvMap||{}).forEach(function(d){if(srvMap[d]===1&&d!=="__meta")live++});
+ var live=0;recKeys.forEach(function(d){if(srvMap[d]===1)live++});
  return{ok:true,missing:missing,extra:extra,pending:pending,serverLive:live,localLive:Object.keys(local).length,at:Date.now()};
 }
 function verify(){
  var data=api&&api.get?api.get():null,dirty=null;
  try{dirty=JSON.parse(localStorage.getItem(DIRT_KEY)||"{}")||{}}catch(e){dirty={}}
- return verifyCore(data,srv,st.s,ready,dirty);
+ var r=verifyCore(data,srv,st.s,dirty);
+ if(r&&r.ok){r.fromCache=!!st.cache;r.cacheAt=st.cacheAt||0}
+ return r;
 }
 function resync(){
  try{if(unsub){unsub();unsub=null}ready=false;srv={};guardN=0;set("busy","بيزامن من جديد...");start();return true}catch(e){return false}
