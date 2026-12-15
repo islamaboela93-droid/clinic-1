@@ -48,6 +48,7 @@ function applyRemote(prev,ops,base,dAt){
  return{next:changed?next:prev,nb:nb,changed:changed,conflicts:conflicts}}
 /* ====== الربط مع Firebase ====== */
 var srv={},api=null,user=null,db=null,auth=null,fs=null,AU=null,unsub=null,ready=false,timer=null,booted=false,booting=false,pend=null;
+var failN=0;
 var base={};try{base=JSON.parse(localStorage.getItem(BK)||"{}")}catch(e){}
 function saveBase(){try{localStorage.setItem(BK,JSON.stringify(base))}catch(e){}}
 function emsg(e){var c=(e&&e.code)||"";
@@ -239,11 +240,11 @@ function doPush(data,opt){
  for(var i=0;i<ops.length;i+=400){var b=fs.writeBatch(db);ops.slice(i,i+400).forEach(function(o){b.set(fs.doc(db,"records",o.doc),o.v)});ps.push(b.commit())}
  Promise.all(ps).then(function(){
   /* الأساس بيتحدّث بس بعد ما الرفع ينجح */
-  ops.forEach(function(o){if(base[o.doc]===old[o.doc]){base[o.doc]=d.nb[o.doc];delete dirtyAt[o.doc]}});saveBase();saveDirty();
+  ops.forEach(function(o){if(base[o.doc]===old[o.doc]){base[o.doc]=d.nb[o.doc];delete dirtyAt[o.doc]}});saveBase();saveDirty();failN=0;
   st.last=new Date().toLocaleTimeString("ar-EG",{hour:"2-digit",minute:"2-digit"});set("ok")
  }).catch(function(err){
   /* مفيش مسح للأساس: التعديلات فاضلة معلّمة ومحاولة تانية بعد 10 ثواني */
-  set("err",emsg(err));clearTimeout(retryT);retryT=setTimeout(function(){doPush(api&&api.get?api.get():pend)},10000)})}
+  set("err",emsg(err));clearTimeout(retryT);failN++;var q=/resource-exhausted|429|quota/i.test(String((err&&(err.code||err.message))||""));var dl=q?Math.min(300000,60000*Math.pow(2,Math.min(failN-1,3))):Math.min(300000,10000*Math.pow(2,Math.min(failN-1,5)));retryT=setTimeout(function(){doPush(api&&api.get?api.get():pend)},dl)})}
 function markDirty(data){try{var d=diff(data,base),n=Date.now(),c=false;d.sets.concat(d.dels).forEach(function(o){if(!dirtyAt[o.doc]){dirtyAt[o.doc]=n;c=true}});if(c)saveDirty();return d.sets.length+d.dels.length}catch(e){return 0}}
 function push(data){pend=data;if(!ready){if(user&&st.s==="ok")set("busy","مستني رد السيرفر قبل الرفع...");return}if(markDirty(data)>0&&st.s!=="err")set("busy","في انتظار الرفع...");clearTimeout(timer);timer=setTimeout(function(){doPush(pend)},1500)}
 function flush(){if(!ready)return;clearTimeout(timer);doPush(api&&api.get?api.get():pend);scheduleScan(true)}
